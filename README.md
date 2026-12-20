@@ -37,6 +37,11 @@ stable issue codes, not sampled row values. It only checks the requirements you
 supply; it cannot infer expected sources or verify the underlying facts. Review
 column names and expected IDs before passing even this result to a hosted model.
 
+This example requires every feed to contribute a row. If a feed can validly
+return zero rows, use [source receipts](#check-that-every-source-actually-responded)
+instead of `expected_values={"source": ...}`. Keep `check_input` for schema
+and row rules, and set `min_rows=0` only if a wholly empty batch is allowed.
+
 Try the complete, partial, and true-zero cases with synthetic data. From a
 checkout with the library installed, run `python examples/agent_input_gate.py`.
 The partial batch is blocked with `missing_expected_values` and the last good
@@ -245,6 +250,10 @@ letting an agent use it. Record one `SourceReceipt(source, run_id, rows)` per
 source at the loader: `rows=0` for a successful empty response, `rows=None` for
 a failure. Use a fresh run ID for each batch and pass only the terminal outcome
 after retries. Do not derive receipts from the batch you are checking.
+Record success only after validating the response shape, requested interval,
+and all required pages. A missing response field or failed later page is not
+an empty success. The run ID identifies this fetch; it does not validate the
+data's reporting interval.
 
 ```python
 from datatrusted import SourceReceipt, check_input, check_sources
