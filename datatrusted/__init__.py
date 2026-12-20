@@ -30,6 +30,7 @@ Quick start::
 """
 
 from datatrusted.audit import audit
+from datatrusted.decisions import DecisionExample, DecisionModel, InputDecision
 from datatrusted.drift import compare_splits
 from datatrusted.joins import check_join
 from datatrusted.models import (
@@ -67,6 +68,9 @@ __all__ = [
     "compare_splits",
     "check_join",
     "check_input",
+    "DecisionModel",
+    "DecisionExample",
+    "InputDecision",
     "Validator",
     # Report objects
     "AuditReport",
