@@ -132,9 +132,9 @@ def analyze_leakage(
                 )
 
     # ------------------------------------------------------------------
-    # 3. Object columns that near-uniquely identify target values
+    # 3. Text and categorical columns that near-uniquely identify target values
     # ------------------------------------------------------------------
-    obj_cols = df.select_dtypes(include=["object", "category"]).columns
+    obj_cols = df.select_dtypes(include=["object", "string", "category"]).columns
     for col in obj_cols:
         if col == target_column:
             continue

@@ -10,6 +10,40 @@ It audits a pandas DataFrame in one function call and returns a structured repor
 
 ---
 
+## Before your AI agent reads a table
+
+**A batch can pass every row check and still be missing a source.** In the example
+below, an agent expects five feeds. The table looks valid, but the web feed is
+missing. Gate the data before handing it to the agent.
+
+```python
+from datatrusted import Validator, check_input
+
+gate = check_input(
+    candidate,
+    required_columns=["episode_id", "downloads"],
+    expected_values={"source": ["audio", "editorial", "marketing", "partnerships", "web"]},
+    validator=Validator().unique("episode_id").not_null("downloads").non_negative("downloads"),
+)
+if not gate.passed:
+    print(gate.to_dict())  # Route to your retry or review path. Keep the last good batch.
+else:
+    # Only now hand candidate to your agent or publish it.
+    pass
+```
+
+The gate runs locally without a model or API key. Its JSON-ready result carries
+stable issue codes, not sampled row values. It only checks the requirements you
+supply; it cannot infer expected sources or verify the underlying facts. Review
+column names and expected IDs before passing even this result to a hosted model.
+
+Try the complete, partial, and true-zero cases with synthetic data. From a
+checkout with the library installed, run `python examples/agent_input_gate.py`.
+The partial batch is blocked with `missing_expected_values` and the last good
+batch remains available; the complete all-zero batch passes. The demo also
+writes HTML audit reports locally for inspection. The gate verdict and the
+audit report are separate: row-level audits do not infer source coverage.
+
 ## Why datatrusted?
 
 Most data quality bugs surface late — after a model is in production, or after an analysis has been shared. The root causes are almost always things that could have been caught early:
@@ -197,6 +231,11 @@ Runs all checks and returns an `AuditReport`.
 | `.target_info` | `TargetInfo` or `None` |
 | `.leakage_hints` | `list[LeakageHint]` |
 | `.validation_result` | `ValidationResult` or `None` |
+
+### `check_input(df, *, required_columns, expected_values, min_rows, validator) → InputCheck`
+
+Checks required columns, minimum row count, expected source values, and optional
+validation rules. Use `.passed` to gate input and `.to_dict()` for the structured result.
 
 ### `compare_splits(train_df, test_df, target=None) → DriftReport`
 

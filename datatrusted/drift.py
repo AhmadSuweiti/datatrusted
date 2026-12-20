@@ -150,6 +150,9 @@ def _check_categorical_drift(
         train_freq = train_vals.value_counts(normalize=True)
         test_freq = test_vals.value_counts(normalize=True)
 
+        # pandas categorical counts include declared levels with zero observations.
+        train_freq = train_freq[train_freq > 0]
+        test_freq = test_freq[test_freq > 0]
         all_categories = set(train_freq.index) | set(test_freq.index)
 
         # Align both distributions over all categories (fill 0 for missing)

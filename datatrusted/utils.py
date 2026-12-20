@@ -78,8 +78,8 @@ def numeric_columns(df: pd.DataFrame) -> List[str]:
 
 
 def categorical_columns(df: pd.DataFrame) -> List[str]:
-    """Return object / category / boolean columns."""
-    return df.select_dtypes(include=["object", "category", "bool"]).columns.tolist()
+    """Return object / string / category / boolean columns."""
+    return df.select_dtypes(include=["object", "string", "category", "bool"]).columns.tolist()
 
 
 def datetime_columns(df: pd.DataFrame) -> List[str]:

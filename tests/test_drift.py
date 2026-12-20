@@ -111,3 +111,21 @@ class TestCompareSplits:
         assert "drifted_columns" in d
         assert "numeric_drifts" in d
         assert "categorical_drifts" in d
+
+    @pytest.mark.parametrize("dtype", ["string", "object", "category"])
+    def test_detects_full_shift_for_text_dtypes(self, dtype):
+        train = pd.DataFrame({"status": pd.Series(["A"] * 4, dtype=dtype)})
+        test = pd.DataFrame({"status": pd.Series(["B"] * 4, dtype=dtype)})
+        drift, = compare_splits(train, test).categorical_drifts
+        assert drift.drift_detected
+        assert drift.drift_score == 1.0
+        assert drift.missing_in_test == ["A"]
+        assert drift.unseen_in_test == ["B"]
+
+    def test_reports_observed_categories_not_unused_levels(self):
+        dtype = pd.CategoricalDtype(["A", "B", "unused"])
+        train = pd.DataFrame({"status": pd.Series(["A"] * 4, dtype=dtype)})
+        test = pd.DataFrame({"status": pd.Series(["B"] * 4, dtype=dtype)})
+        drift, = compare_splits(train, test).categorical_drifts
+        assert drift.missing_in_test == ["A"]
+        assert drift.unseen_in_test == ["B"]
