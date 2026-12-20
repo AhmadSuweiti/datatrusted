@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from datatrusted import Validator, audit, check_input
+from datatrusted import DecisionModel, Validator, audit, check_input
 
 
 def main() -> None:
@@ -19,6 +19,7 @@ def main() -> None:
     zero = good.assign(downloads=0)
     rules = Validator().unique("episode_id").not_null("downloads").non_negative("downloads")
 
+    model = DecisionModel()
     latest_accepted = None
     output = Path("agent-input-demo")
     output.mkdir(exist_ok=True)
@@ -31,6 +32,7 @@ def main() -> None:
             "batch": name,
             "retained_rows": len(latest_accepted) if latest_accepted is not None else 0,
             **verdict.to_dict(),
+            "next_step": model.recommend(verdict, retries_remaining=1).to_dict(),
         }))
 
 

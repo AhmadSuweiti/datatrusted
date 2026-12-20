@@ -44,6 +44,40 @@ batch remains available; the complete all-zero batch passes. The demo also
 writes HTML audit reports locally for inspection. The gate verdict and the
 audit report are separate: row-level audits do not infer source coverage.
 
+### Optional: suggest what to do when the check fails
+
+`check_input()` still decides whether the input is usable against your rules.
+The small, local `DecisionModel` answers a different question: **what should I
+look at next?**
+
+```python
+from datatrusted import DecisionModel
+
+decision = DecisionModel().recommend(gate, retries_remaining=1)
+print(decision.to_dict())
+# Example: {"action": "retry_source", "reason_code": "model_match", ...}
+```
+
+The model compares the failed check’s issue codes with labeled examples.
+It recommends retrying a source, inspecting the schema, or reviewing the
+data. Retry is advisory, requires the caller to supply a retry budget, and
+is limited to coverage-only failures. Mixed, weak, or unfamiliar patterns can
+fall back to manual review. Recommendations never pass a failed check or
+execute an action. The model runs without a server, API key, raw rows, or
+additional dependencies.
+
+The default examples are hand-labeled starter cases, not a production benchmark.
+If your team's incidents follow different patterns, supply your own examples:
+
+```python
+from datatrusted import DecisionExample, DecisionModel
+
+model = DecisionModel([
+    DecisionExample(("missing_expected_values",), "review_data"),
+    DecisionExample(("missing_column",), "inspect_schema"),
+])
+```
+
 ## Why datatrusted?
 
 Most data quality bugs surface late — after a model is in production, or after an analysis has been shared. The root causes are almost always things that could have been caught early:
