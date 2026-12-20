@@ -8,11 +8,15 @@ fan-out.
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import List, Union
 
 import pandas as pd
+from pandas.api.types import is_scalar
 
 from datatrusted.models import JoinReport
+
+_NULL_KEY = object()
 
 
 def check_join(
@@ -30,6 +34,7 @@ def check_join(
         Right DataFrame.
     on:
         Column name(s) to join on. Can be a single string or a list.
+        As in pandas merge, missing key values match other missing values.
 
     Returns
     -------
@@ -55,9 +60,8 @@ def check_join(
             f"Key column(s) {missing_right} not found in right DataFrame."
         )
 
-    valid_keys = [c for c in on if c not in missing_left and c not in missing_right]
-
-    if not valid_keys:
+    if missing_left or missing_right or not on:
+        warnings.append("Join not checked: supply all key columns in both DataFrames.")
         return JoinReport(
             on=on,
             left_shape=left.shape,
@@ -73,53 +77,39 @@ def check_join(
     # ------------------------------------------------------------------
     # Duplicate key detection
     # ------------------------------------------------------------------
-    left_key_counts = left[valid_keys].value_counts()
-    right_key_counts = right[valid_keys].value_counts()
+    left_key_counts = _key_counts(left, on)
+    right_key_counts = _key_counts(right, on)
+    left_dup_keys = {key for key, count in left_key_counts.items() if count > 1}
+    right_dup_keys = {key for key, count in right_key_counts.items() if count > 1}
+    left_duplicates = sum(left_key_counts[key] - 1 for key in left_dup_keys)
+    right_duplicates = sum(right_key_counts[key] - 1 for key in right_dup_keys)
 
-    left_dup_keys = left_key_counts[left_key_counts > 1]
-    right_dup_keys = right_key_counts[right_key_counts > 1]
-
-    # Rows involved in duplicate keys
-    left_duplicates = int(left_dup_keys.sum()) - len(left_dup_keys)
-    right_duplicates = int(right_dup_keys.sum()) - len(right_dup_keys)
-
-    if left_duplicates > 0:
+    if left_duplicates:
         warnings.append(
-            f"Left DataFrame has {left_duplicates} row(s) with duplicate "
-            f"join key values on {valid_keys}. "
-            "A left join may produce unexpected fan-out."
+            f"Left DataFrame has {left_duplicates} extra row(s) with duplicate "
+            f"join keys on {on}. Matching keys can expand a right join."
         )
-    if right_duplicates > 0:
+    if right_duplicates:
         warnings.append(
-            f"Right DataFrame has {right_duplicates} row(s) with duplicate "
-            f"join key values on {valid_keys}. "
-            "A right join may produce unexpected fan-out."
+            f"Right DataFrame has {right_duplicates} extra row(s) with duplicate "
+            f"join keys on {on}. Matching keys can expand a left join."
         )
+    if any(_NULL_KEY in key for key in left_key_counts) or any(
+        _NULL_KEY in key for key in right_key_counts
+    ):
+        warnings.append("Null join keys detected. pandas can match null keys to each other.")
 
-    # Many-to-many: both sides have duplicate keys
-    is_many_to_many = left_duplicates > 0 and right_duplicates > 0
+    is_many_to_many = bool(left_dup_keys & right_dup_keys)
     if is_many_to_many:
         warnings.append(
-            "Both DataFrames have duplicate join keys — this is a many-to-many "
-            "join and will multiply rows. The result will have more rows than "
-            "either input."
+            "At least one matching key is duplicated on both sides: "
+            "this is a many-to-many join that can multiply rows for that key."
         )
 
-    # ------------------------------------------------------------------
-    # Unmatched key detection
-    # ------------------------------------------------------------------
-    left_keys = _key_set(left, valid_keys)
-    right_keys = _key_set(right, valid_keys)
-
-    only_in_left = left_keys - right_keys
-    only_in_right = right_keys - left_keys
-
-    unmatched_left = int(
-        left[valid_keys].apply(tuple, axis=1).isin(only_in_left).sum()
-    )
-    unmatched_right = int(
-        right[valid_keys].apply(tuple, axis=1).isin(only_in_right).sum()
-    )
+    only_in_left = left_key_counts.keys() - right_key_counts.keys()
+    only_in_right = right_key_counts.keys() - left_key_counts.keys()
+    unmatched_left = sum(left_key_counts[key] for key in only_in_left)
+    unmatched_right = sum(right_key_counts[key] for key in only_in_right)
 
     if unmatched_left > 0:
         warnings.append(
@@ -147,6 +137,9 @@ def check_join(
     )
 
 
-def _key_set(df: pd.DataFrame, keys: List[str]) -> set:
-    """Return the set of distinct key tuples present in *df*."""
-    return set(map(tuple, df[keys].values.tolist()))
+def _key_counts(df: pd.DataFrame, keys: List[str]) -> Counter:
+    """Count composite keys; treat pandas missing scalars as a common value."""
+    return Counter(
+        tuple(_NULL_KEY if is_scalar(value) and pd.isna(value) else value for value in row)
+        for row in df[keys].itertuples(index=False, name=None)
+    )

@@ -96,3 +96,21 @@ class TestAuditFunction:
         r_clean = audit(df_clean)
         r_miss = audit(df_miss)
         assert r_miss.score < r_clean.score
+
+
+def test_audit_rechecks_explicit_string_columns():
+    df = pd.DataFrame({
+        "amount": pd.Series(["12", "15", "17"], dtype="string"),
+        "event_date": pd.Series(["2026-01-01", "2026-01-02", "2026-01-03"], dtype="string"),
+        "external_ref": pd.Series(["id-a", "id-b", "id-c"], dtype="string"),
+        "label": [0, 1, 0],
+    })
+    result = audit(df, target="label")
+    issues = {issue.column: issue for issue in result.schema_report.issues}
+    assert issues["amount"].issue_type == "numeric_as_string"
+    assert issues["event_date"].issue_type == "datetime_as_string"
+    assert "dtype string" in issues["amount"].description
+    assert any(
+        hint.column == "external_ref" and hint.hint_type == "near_unique_key"
+        for hint in result.leakage_hints
+    )

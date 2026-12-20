@@ -89,3 +89,27 @@ class TestCheckJoin:
         report = check_join(left, right, on="id")
         assert isinstance(report.on, list)
         assert report.on == ["id"]
+
+    def test_duplicates_on_disjoint_keys_are_not_many_to_many(self):
+        left = pd.DataFrame({"id": [1, 1, 2]})
+        right = pd.DataFrame({"id": [1, 2, 2]})
+        report = check_join(left, right, on="id")
+        assert report.left_duplicates == report.right_duplicates == 1
+        assert not report.is_many_to_many
+
+    def test_composite_join_is_not_checked_using_only_available_keys(self):
+        left = pd.DataFrame({"id": [1, 1], "date": ["Mon", "Tue"]})
+        right = pd.DataFrame({"id": [1, 1]})
+        report = check_join(left, right, on=["id", "date"])
+        assert not report.is_many_to_many
+        assert report.left_duplicates == report.right_duplicates == 0
+        assert any("not checked" in warning for warning in report.warnings)
+
+    def test_null_keys_match_and_expand_like_pandas_merge(self):
+        left = pd.DataFrame({"id": [1, None, None]})
+        right = pd.DataFrame({"id": [2, float("nan"), float("nan")]})
+        report = check_join(left, right, on="id")
+        assert report.is_many_to_many
+        assert report.left_duplicates == report.right_duplicates == 1
+        assert report.unmatched_left == report.unmatched_right == 1
+        assert any("null" in warning.lower() for warning in report.warnings)

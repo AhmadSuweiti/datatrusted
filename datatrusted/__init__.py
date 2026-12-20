@@ -45,6 +45,7 @@ from datatrusted.models import (
     TargetInfo,
     ValidationResult,
 )
+from datatrusted.preflight import InputCheck, InputIssue, check_input
 from datatrusted.report import AuditReport
 from datatrusted.rules import (
     AllowedValuesRule,
@@ -57,7 +58,7 @@ from datatrusted.rules import (
     Validator,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __author__ = "datatrusted contributors"
 
 __all__ = [
@@ -65,11 +66,14 @@ __all__ = [
     "audit",
     "compare_splits",
     "check_join",
+    "check_input",
     "Validator",
     # Report objects
     "AuditReport",
     "DriftReport",
     "JoinReport",
+    "InputCheck",
+    "InputIssue",
     "ValidationResult",
     # Data models
     "RuleViolation",

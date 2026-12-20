@@ -67,7 +67,7 @@ def analyze_schema(
                     column=col,
                     issue_type="numeric_as_string",
                     description=(
-                        f"Column '{col}' has dtype object but its values look "
+                        f"Column '{col}' has dtype {series.dtype} but its values look "
                         "numeric. Consider casting with pd.to_numeric()."
                     ),
                     suggestion=f"pd.to_numeric(df['{col}'], errors='coerce')",
@@ -83,7 +83,7 @@ def analyze_schema(
                     column=col,
                     issue_type="datetime_as_string",
                     description=(
-                        f"Column '{col}' has dtype object but its values look "
+                        f"Column '{col}' has dtype {series.dtype} but its values look "
                         "like datetimes. Consider parsing with pd.to_datetime()."
                     ),
                     suggestion=f"pd.to_datetime(df['{col}'], errors='coerce')",
@@ -102,7 +102,7 @@ def analyze_schema(
                     column=col,
                     issue_type="high_cardinality_object",
                     description=(
-                        f"Column '{col}' is object dtype with {n_unique} unique "
+                        f"Column '{col}' has dtype {series.dtype} with {n_unique} unique "
                         f"values across {n_rows} non-null rows "
                         f"({n_unique / n_rows:.0%} uniqueness). "
                         "This may be a free-text or ID column."

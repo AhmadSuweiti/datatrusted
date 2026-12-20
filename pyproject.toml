@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "datatrusted"
-version = "0.1.1"
+dynamic = ["version"]
 description = "A trust layer for tabular data — audit datasets before analysis or ML training."
 readme = "README.md"
 license = { text = "MIT" }
@@ -51,6 +51,9 @@ dev = [
 Homepage = "https://github.com/AhmadSuweiti/datatrusted"
 Repository = "https://github.com/AhmadSuweiti/datatrusted"
 Issues = "https://github.com/AhmadSuweiti/datatrusted/issues"
+
+[tool.hatch.version]
+path = "datatrusted/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["datatrusted"]
