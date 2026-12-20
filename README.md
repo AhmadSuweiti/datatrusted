@@ -237,6 +237,35 @@ Runs all checks and returns an `AuditReport`.
 Checks required columns, minimum row count, expected source values, and optional
 validation rules. Use `.passed` to gate input and `.to_dict()` for the structured result.
 
+### Check that every source actually responded
+
+A source can succeed with zero rows. To distinguish that from a timeout, call
+`check_sources` on the raw, source-labeled batch before checking its schema or
+letting an agent use it. Record one `SourceReceipt(source, run_id, rows)` per
+source at the loader: `rows=0` for a successful empty response, `rows=None` for
+a failure. Use a fresh run ID for each batch and pass only the terminal outcome
+after retries. Do not derive receipts from the batch you are checking.
+
+```python
+from datatrusted import SourceReceipt, check_input, check_sources
+
+coverage = check_sources(
+    batch,  # pandas DataFrame with a loader-assigned "source" column
+    expected_sources=("audio", "web"),
+    receipts=receipts,  # e.g. [SourceReceipt("audio", run_id, 2), SourceReceipt("web", run_id, 0)]
+    run_id=run_id,
+)
+table = check_input(batch, required_columns=("record_id",))
+if coverage.passed and table.passed:
+    latest_accepted = batch
+```
+
+Run `python examples/source_receipts.py` from a source checkout with datatrusted
+installed from that checkout. The same rows pass when the web fetch succeeds
+with zero rows and fail when it times out. No network or API key is required
+to run the example. The check compares metadata against the payload; it does
+not authenticate sources or store snapshots.
+
 ### `compare_splits(train_df, test_df, target=None) → DriftReport`
 
 ### `check_join(left, right, on) → JoinReport`
