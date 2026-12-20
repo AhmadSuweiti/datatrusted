@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   compatibility:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Python 3.9 is unavailable on the Ubuntu 26.04 runner.
     strategy:
       fail-fast: false
       matrix:
