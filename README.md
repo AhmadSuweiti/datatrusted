@@ -285,6 +285,13 @@ if coverage.passed and table.passed:
     latest_accepted = batch
 ```
 
+[Try the pinned preview in Colab](https://colab.research.google.com/github/AhmadSuweiti/datatrusted/blob/8a850d58fa03a9ecf24695864a415e808c9cc2b1/examples/source_receipts.ipynb) if you want to run the demo without cloning the repository. Choose **Runtime → Run all**. A Google sign-in may be required to start the runtime; the notebook uses only synthetic data.
+
+| Web fetch | Batch accepted? | Last accepted run |
+| --- | --- | --- |
+| Succeeded with zero rows | Yes | `web-empty` |
+| Timed out | No | `web-empty` |
+
 Run `python examples/source_receipts.py` from a source checkout with datatrusted
 installed from that checkout. The same rows pass when the web fetch succeeds
 with zero rows and fail when it times out. No network or API key is required
