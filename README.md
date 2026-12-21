@@ -258,6 +258,10 @@ and all required pages. A missing response field or failed later page is not
 an empty success. The run ID identifies this fetch; it does not validate the
 data's reporting interval.
 
+Set `expected_sources` from a configured roster or a separately verified,
+complete catalog. A list built from the fetched rows or a partial discovery
+response cannot reveal sources that were skipped.
+
 ```python
 from datatrusted import SourceReceipt, check_input, check_sources
 
