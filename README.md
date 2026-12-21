@@ -250,6 +250,9 @@ Runs all checks and returns an `AuditReport`.
 
 Checks required columns, minimum row count, expected source values, and optional
 validation rules. Use `.passed` to gate input and `.to_dict()` for the structured result.
+Use a list or tuple for each `expected_values` entry when checking repeated
+refreshes. Empty entries (including consumed iterators) raise an error; omit an
+entry if you do not want coverage checked for that column.
 
 ### Check that every source actually responded
 

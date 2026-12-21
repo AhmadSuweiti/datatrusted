@@ -84,3 +84,45 @@ def test_receipt_requires_nonnegative_integer_or_none(rows):
 def test_expected_sources_must_be_unambiguous(expected):
     with pytest.raises((TypeError, ValueError)):
         check_sources(pd.DataFrame(), expected_sources=expected, receipts=[], run_id="new")
+
+
+def test_only_a_verified_terminal_page_can_publish_same_length_batch():
+    # Synthetic provider uses an explicit terminal cursor (None), not a size heuristic.
+    first_page = list(range(1_000))
+
+    def load(pages, run_id):
+        records = []
+        cursor = "first"
+        try:
+            while cursor is not None:
+                page = pages[cursor]
+                if isinstance(page, TimeoutError):
+                    raise page
+                ids, cursor = page
+                records.extend(ids)
+        except TimeoutError:
+            rows = None
+        else:
+            rows = len(records)
+        return pd.DataFrame({"record_id": records}).assign(source="audio"), SourceReceipt(
+            "audio", run_id, rows
+        )
+
+    accepted = []
+    for run_id, pages in (
+        ("terminal", {"first": (first_page, None)}),
+        ("timeout", {"first": (first_page, "later"), "later": TimeoutError()}),
+        ("short-page", {"first": (first_page[:500], "later"), "later": (first_page[500:], None)}),
+    ):
+        candidate, outcome = load(pages, run_id)
+        assert candidate["record_id"].tolist() == first_page
+        verdict = check_sources(
+            candidate, expected_sources=("audio",), receipts=(outcome,), run_id=run_id
+        )
+        if verdict.passed:
+            accepted.append(run_id)
+        if run_id == "timeout":
+            assert [issue.code for issue in verdict.issues] == ["source_fetch_failed"]
+            assert accepted == ["terminal"]
+
+    assert accepted == ["terminal", "short-page"]

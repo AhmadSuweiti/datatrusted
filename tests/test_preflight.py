@@ -63,3 +63,17 @@ def test_bad_config_is_not_mistaken_for_a_valid_batch():
         check_input(df, expected_values={"source": [1]})
     with pytest.raises(ValueError):
         check_input(df, min_rows=-1)
+
+
+def test_repeated_refresh_never_silently_drops_coverage():
+    partial = pd.DataFrame({"source": ["audio"]})
+    one_shot = {"source": iter(("audio", "web"))}
+    assert not check_input(partial, expected_values=one_shot).passed
+    with pytest.raises(ValueError, match="Expected values must not be empty"):
+        check_input(partial, expected_values=one_shot)
+
+    reusable = {"source": ("audio", "web")}
+    for _ in range(2):
+        assert not check_input(partial, expected_values=reusable).passed
+    assert check_input(pd.DataFrame({"source": ["audio", "web"]}), expected_values=reusable).passed
+    assert check_input(partial, expected_values={}).passed

@@ -67,6 +67,8 @@ def check_input(
 
     Values in each manifest column must be strings (for example, source IDs).
     Every expected value must appear at least once; extra values are allowed.
+    Each manifest entry must contain at least one value. Use tuples or lists
+    for repeated checks; a consumed iterator cannot supply a coverage policy.
     Use a Validator for row-level requirements such as uniqueness or non-null
     values. An empty batch is blocked by default; explicitly set min_rows=0
     if it is allowed. No model, network access, or data mutation is involved.
@@ -100,7 +102,12 @@ def check_input(
             if not isinstance(value, str):
                 raise TypeError("Expected values must be strings.")
             expected.add(value)
-        if column not in df.columns or not expected:
+        if not expected:
+            raise ValueError(
+                "Expected values must not be empty. Use a list or tuple for repeated checks, "
+                "or omit the manifest entry if no coverage check is intended."
+            )
+        if column not in df.columns:
             continue
         seen = {value for value in df[column] if isinstance(value, str)}
         if missing := tuple(sorted(expected - seen)):
