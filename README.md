@@ -32,6 +32,12 @@ else:
     pass
 ```
 
+This example assumes one row per episode and that the loader already supplies
+integer download counts. `non_negative` checks for negative numbers; it does not
+reject placeholder text, infinity, or fractions. Validate raw counts before
+passing them to this example. If rows are split by date or country, check the
+full row key rather than requiring a globally unique `episode_id`.
+
 The gate runs locally without a model or API key. Its JSON-ready result carries
 stable issue codes, not sampled row values. It only checks the requirements you
 supply; it cannot infer expected sources or verify the underlying facts. Review
