@@ -98,6 +98,9 @@ pip install -e ".[dev]"
 
 ---
 
+If your environment pins pandas 1.5.x, also pin `numpy<2`. That pandas series
+cannot import with NumPy 2 even when `pip check` reports no conflicts.
+
 ## Quickstart
 
 ### Full dataset audit
