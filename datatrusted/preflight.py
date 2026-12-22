@@ -1,4 +1,4 @@
-"""A deterministic, JSON-ready input gate for agent and batch workflows."""
+"""A JSON-ready input gate for agent and batch workflows."""
 
 from __future__ import annotations
 
@@ -69,7 +69,9 @@ def check_input(
     Every expected value must appear at least once; extra values are allowed.
     Use a Validator for row-level requirements such as uniqueness or non-null
     values. An empty batch is blocked by default; explicitly set min_rows=0
-    if it is allowed. No model, network access, or data mutation is involved.
+    if it is allowed. The core checks are deterministic; a supplied validator
+    may depend on time or external state. The core gate does not use a model,
+    network access, or data mutation.
     """
     if not isinstance(df, pd.DataFrame):
         raise TypeError("check_input expects a pandas DataFrame.")
