@@ -300,6 +300,16 @@ with zero rows and fail when it times out. No network or API key is required
 to run the example. The check compares metadata against the payload; it does
 not authenticate sources or store snapshots.
 
+For a whole-table Airtable refresh, even an ordinary final page can be the
+result of a `maxRecords` cap or a view/filter rather than full coverage.
+See the [offline Airtable-shaped recipe](examples/airtable_scope.py):
+`python examples/airtable_scope.py` checks the request's intended table and
+field projection before trusting a receipt, preserves a verified optional
+blank as null (not zero), and retains the previous snapshot on failure.
+Verify actual field access as well as schema, and use a distinct snapshot for
+intentionally filtered data. Reading all pages does not guarantee snapshot
+isolation during concurrent edits. This is an example, not an Airtable client.
+
 ### `compare_splits(train_df, test_df, target=None) → DriftReport`
 
 ### `check_join(left, right, on) → JoinReport`

@@ -36,7 +36,7 @@ jobs:
           py="$test_dir/venv/bin/python"
           "$py" -I -m pip install "$wheel_dir"/*.whl pytest "$PANDAS_SPEC" "$NUMPY_SPEC"
           "$py" -I -m pip check
-          cp -r tests pyproject.toml examples/source_receipts.py "$test_dir/"
+          cp -r tests pyproject.toml examples/source_receipts.py examples/airtable_scope.py "$test_dir/"
           cd "$test_dir"
           "$py" -I - <<'PY'
           import sys
@@ -63,3 +63,4 @@ jobs:
                "issues": ["source_fetch_failed"]},
           ], verdicts
           PY
+          "$py" -I airtable_scope.py
