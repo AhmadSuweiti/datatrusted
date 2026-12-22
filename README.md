@@ -140,6 +140,15 @@ if not report.validation_result.is_valid:
         print(f"[{v.rule}] {v.column}: {v.description}")
 ```
 
+The future-date rule compares against the clock at validation time. It ignores
+actual nulls (pair it with `not_null` when required), but rejects non-null values
+that cannot be parsed together as dates, including mixed timezone offsets.
+An unparseable column returns a validation failure without a known bad-row count.
+Normalize date formats and explicitly resolve timezones upstream; naive dates
+are compared with local wall time. For reproducible historical replays, use a
+custom `Rule` with a fixed, caller-supplied cutoff. The input gate is deterministic
+only when the supplied validation rules are deterministic.
+
 ### Train / test drift
 
 ```python

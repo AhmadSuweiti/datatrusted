@@ -63,3 +63,18 @@ def test_bad_config_is_not_mistaken_for_a_valid_batch():
         check_input(df, expected_values={"source": [1]})
     with pytest.raises(ValueError):
         check_input(df, min_rows=-1)
+
+
+@pytest.mark.parametrize("values", [
+    ["2020-01-01T01:00:00+01:00", "2099-01-01T02:00:00+02:00"],
+    ["2020-01-01T01:00:00", "2099-01-01T02:00:00+02:00"],
+    ["not-a-date", "2020-01-01"],
+])
+def test_date_rule_blocks_unparseable_batch_without_raising(values):
+    df = pd.DataFrame({"dt": values})
+    result = check_input(df, validator=Validator().date_not_in_future("dt"))
+    assert not result.passed
+    assert result.to_dict()["issues"] == [{
+        "code": "validation_failed", "column": "dt",
+        "rule": "date_not_in_future", "affected_rows": 0,
+    }]

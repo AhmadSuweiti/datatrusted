@@ -223,10 +223,12 @@ class NonNegativeRule(Rule):
 
 
 class DateNotInFutureRule(Rule):
-    """Fails when any date/datetime value in ``column`` is in the future.
+    """Fails on future dates or non-null values that cannot be parsed together.
 
-    Works with columns that are already ``datetime64`` dtype or that can be
-    parsed with ``pd.to_datetime``.
+    Actual null values are ignored; use NotNullRule to reject them.
+    Normalize mixed date formats or time zones before validation. Naive
+    dates are compared with local wall time, aware dates with the current
+    time in their timezone. A replayable cutoff needs a custom Rule.
     """
 
     def __init__(self, column: str) -> None:
@@ -245,8 +247,18 @@ class DateNotInFutureRule(Rule):
                 affected_rows=len(df),
             )
         try:
-            dates = pd.to_datetime(df[self.column], errors="coerce").dropna()
-        except Exception:
+            # Nulls are handled by NotNullRule, not by the date comparison.
+            # Do not silently discard malformed values (including a timestamp
+            # that a particular pandas parser cannot parse in this format).
+            values = df[self.column].dropna()
+            dates = pd.to_datetime(values, errors="raise")
+            if dates.isna().any():
+                raise ValueError("Non-null input parsed as NaT.")
+            # Older pandas returns object dtype for mixed timezone offsets;
+            # newer pandas can reject them during parsing. In either case
+            # report a structured failure rather than guessing a timezone.
+            timezone = dates.dt.tz
+        except (AttributeError, TypeError, ValueError, OverflowError):
             return RuleViolation(
                 rule=self.name,
                 column=self.column,
@@ -254,7 +266,7 @@ class DateNotInFutureRule(Rule):
                 affected_rows=0,
             )
 
-        now = pd.Timestamp.now(tz=dates.dt.tz if hasattr(dates.dt, "tz") and dates.dt.tz else None)
+        now = pd.Timestamp.now(tz=timezone)
         future_mask = dates > now
         count = int(future_mask.sum())
         if count == 0:
