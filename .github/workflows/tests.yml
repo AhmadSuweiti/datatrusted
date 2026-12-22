@@ -18,6 +18,9 @@ jobs:
           - python: '3.12'
             pandas: 'pandas>=3,<4'
             numpy: 'numpy>=1.26'
+          - python: '3.13' # Current public Colab default.
+            pandas: 'pandas>=3,<4'
+            numpy: 'numpy>=1.26'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
