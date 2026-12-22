@@ -285,7 +285,7 @@ if coverage.passed and table.passed:
     latest_accepted = batch
 ```
 
-[Try the pinned preview in Colab](https://colab.research.google.com/github/AhmadSuweiti/datatrusted/blob/8a850d58fa03a9ecf24695864a415e808c9cc2b1/examples/source_receipts.ipynb) if you want to run the demo without cloning the repository. Choose **Runtime → Run all**. A Google sign-in may be required to start the runtime; the notebook uses only synthetic data.
+[Try the pinned preview in Colab](https://colab.research.google.com/github/AhmadSuweiti/datatrusted/blob/7e2568a762b838ec20f06931302e3ec3b1a205b5/examples/source_receipts.ipynb) if you want to run the demo without cloning the repository. Choose **Runtime → Run all**. A Google sign-in may be required to start the runtime; the notebook uses only synthetic data.
 
 | Web fetch | Batch accepted? | Last accepted run |
 | --- | --- | --- |
