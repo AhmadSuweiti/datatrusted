@@ -113,3 +113,42 @@ class TestCheckJoin:
         assert report.left_duplicates == report.right_duplicates == 1
         assert report.unmatched_left == report.unmatched_right == 1
         assert any("null" in warning.lower() for warning in report.warnings)
+
+    @pytest.mark.parametrize("left_ambiguous,right_ambiguous", [
+        (True, True), (True, False), (False, True),
+    ])
+    def test_ambiguous_requested_key_is_not_checked(self, left_ambiguous, right_ambiguous):
+        ambiguous = pd.DataFrame([[1, 10], [2, 20]], columns=["id", "id"])
+        clean = pd.DataFrame({"id": [1, 2]})
+        left = ambiguous if left_ambiguous else clean
+        right = ambiguous if right_ambiguous else clean
+        with pytest.raises(ValueError):
+            left.merge(right, on="id")
+        report = check_join(left, right, on="id")
+        assert any("Join not checked" in warning for warning in report.warnings)
+        assert any("ambiguous in left" in warning for warning in report.warnings) == left_ambiguous
+        assert any("ambiguous in right" in warning for warning in report.warnings) == right_ambiguous
+        assert report.left_duplicates == report.right_duplicates == 0
+        assert report.unmatched_left == report.unmatched_right == 0
+
+    def test_ambiguous_composite_key_is_not_checked(self):
+        left = pd.DataFrame([[1, "Mon", "Tue"]], columns=["id", "day", "day"])
+        right = pd.DataFrame({"id": [1], "day": ["Mon"]})
+        report = check_join(left, right, on=["id", "day"])
+        assert any("['day'] ambiguous in left" in warning for warning in report.warnings)
+        assert any("Join not checked" in warning for warning in report.warnings)
+
+    def test_unrelated_duplicate_payload_columns_are_allowed(self):
+        left = pd.DataFrame([[1, 10, 20], [2, 30, 40]], columns=["id", "val", "val"])
+        right = pd.DataFrame({"id": [1, 2]})
+        assert len(left.merge(right, on="id")) == 2
+        assert check_join(left, right, on="id").warnings == []
+
+    def test_partial_multiindex_key_is_not_checked(self):
+        columns = pd.MultiIndex.from_tuples([("id", "a"), ("id", "b")])
+        frame = pd.DataFrame([[1, 10], [2, 20]], columns=columns)
+        with pytest.raises(ValueError):
+            frame.merge(frame, on="id")
+        report = check_join(frame, frame, on="id")
+        assert any("ambiguous in left" in warning for warning in report.warnings)
+        assert any("Join not checked" in warning for warning in report.warnings)
