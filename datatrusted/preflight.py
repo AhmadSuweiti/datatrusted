@@ -67,6 +67,7 @@ def check_input(
 
     Values in each manifest column must be strings (for example, source IDs).
     Every expected value must appear at least once; extra values are allowed.
+    Column headers must be flat (not a pandas column MultiIndex).
     Each manifest entry must contain at least one value. Use tuples or lists
     for repeated checks; a consumed iterator cannot supply a coverage policy.
     Use a Validator for row-level requirements such as uniqueness or non-null
@@ -87,6 +88,9 @@ def check_input(
         issues.append(InputIssue(code="too_few_rows"))
     if not df.columns.is_unique:
         issues.append(InputIssue(code="duplicate_column_names"))
+        return InputCheck(row_count, min_rows, tuple(issues))
+    if isinstance(df.columns, pd.MultiIndex):
+        issues.append(InputIssue(code="hierarchical_column_names"))
         return InputCheck(row_count, min_rows, tuple(issues))
 
     manifest = expected_values if expected_values is not None else {}

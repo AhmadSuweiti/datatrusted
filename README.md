@@ -250,6 +250,8 @@ Runs all checks and returns an `AuditReport`.
 
 Checks required columns, minimum row count, expected source values, and optional
 validation rules. Use `.passed` to gate input and `.to_dict()` for the structured result.
+The gate requires flat column headers. A pandas column MultiIndex is blocked
+with `hierarchical_column_names`; normalize it to unique labels first.
 Use a list or tuple for each `expected_values` entry when checking repeated
 refreshes. Empty entries (including consumed iterators) raise an error; omit an
 entry if you do not want coverage checked for that column.
