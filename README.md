@@ -252,6 +252,15 @@ Checks required columns, minimum row count, expected source values, and optional
 validation rules. Use `.passed` to gate input and `.to_dict()` for the structured result.
 The gate requires flat column headers. A pandas column MultiIndex is blocked
 with `hierarchical_column_names`; normalize it to unique labels first.
+
+For CSV exports, [pandas can rename duplicate inferred headers](https://pandas.pydata.org/docs/reference/api/pandas.read_csv.html)
+(for example, two `downloads` columns become `downloads` and `downloads.1`).
+The resulting DataFrame no longer reveals the raw duplicate, and a literal
+`downloads.1` header may be valid. Check the original header before parsing,
+using the loader's actual encoding, CSV dialect, and header-row convention.
+Check for collisions again if you normalize names, and parse the same captured
+CSV rather than fetching it again.
+
 Use a list or tuple for each `expected_values` entry when checking repeated
 refreshes. Empty entries (including consumed iterators) raise an error; omit an
 entry if you do not want coverage checked for that column.
