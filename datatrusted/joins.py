@@ -34,7 +34,8 @@ def check_join(
         Right DataFrame.
     on:
         Column name(s) to join on. Can be a single string or a list.
-        Each requested key must select exactly one column on each side.
+        Each requested key must select exactly one column on each side, and
+        must not also name a row index level.
         As in pandas merge, missing key values match other missing values.
         If a key is missing or ambiguous, a 'Join not checked' warning is
         returned; the zero-valued counts are not a successful audit.
@@ -63,8 +64,14 @@ def check_join(
             f"Key column(s) {missing_right} not found in right DataFrame."
         )
 
-    ambiguous_left = [c for c in on if c in left.columns and not isinstance(left[c], pd.Series)]
-    ambiguous_right = [c for c in on if c in right.columns and not isinstance(right[c], pd.Series)]
+    ambiguous_left = [
+        c for c in on
+        if c in left.columns and (c in left.index.names or not isinstance(left[c], pd.Series))
+    ]
+    ambiguous_right = [
+        c for c in on
+        if c in right.columns and (c in right.index.names or not isinstance(right[c], pd.Series))
+    ]
 
     if ambiguous_left:
         warnings.append(f"Key column(s) {ambiguous_left} ambiguous in left DataFrame.")

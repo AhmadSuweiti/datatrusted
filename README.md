@@ -32,10 +32,21 @@ else:
     pass
 ```
 
+This example assumes one row per episode and that the loader already supplies
+integer download counts. `non_negative` checks for negative numbers; it does not
+reject placeholder text, infinity, or fractions. Validate raw counts before
+passing them to this example. If rows are split by date or country, check the
+full row key rather than requiring a globally unique `episode_id`.
+
 The gate runs locally without a model or API key. Its JSON-ready result carries
 stable issue codes, not sampled row values. It only checks the requirements you
 supply; it cannot infer expected sources or verify the underlying facts. Review
 column names and expected IDs before passing even this result to a hosted model.
+
+This example requires every feed to contribute a row. If a feed can validly
+return zero rows, use [source receipts](#check-that-every-source-actually-responded)
+instead of `expected_values={"source": ...}`. Keep `check_input` for schema
+and row rules, and set `min_rows=0` only if a wholly empty batch is allowed.
 
 Try the complete, partial, and true-zero cases with synthetic data. From a
 checkout with the library installed, run `python examples/agent_input_gate.py`.
@@ -92,6 +103,9 @@ pip install -e ".[dev]"
 **Requirements:** Python ≥ 3.9, pandas ≥ 1.5, numpy ≥ 1.23. No other hard dependencies.
 
 ---
+
+If your environment pins pandas 1.5.x, also pin `numpy<2`. That pandas series
+cannot import with NumPy 2 even when `pip check` reports no conflicts.
 
 ## Quickstart
 
@@ -236,6 +250,74 @@ Runs all checks and returns an `AuditReport`.
 
 Checks required columns, minimum row count, expected source values, and optional
 validation rules. Use `.passed` to gate input and `.to_dict()` for the structured result.
+The gate requires flat column headers. A pandas column MultiIndex is blocked
+with `hierarchical_column_names`; normalize it to unique labels first.
+
+For CSV exports, [pandas can rename duplicate inferred headers](https://pandas.pydata.org/docs/reference/api/pandas.read_csv.html)
+(for example, two `downloads` columns become `downloads` and `downloads.1`).
+The resulting DataFrame no longer reveals the raw duplicate, and a literal
+`downloads.1` header may be valid. Check the original header before parsing,
+using the loader's actual encoding, CSV dialect, and header-row convention.
+Check for collisions again if you normalize names, and parse the same captured
+CSV rather than fetching it again.
+
+Use a list or tuple for each `expected_values` entry when checking repeated
+refreshes. Empty entries (including consumed iterators) raise an error; omit an
+entry if you do not want coverage checked for that column.
+
+### Check that every source actually responded
+
+A source can succeed with zero rows. To distinguish that from a timeout, call
+`check_sources` on the raw, source-labeled batch before checking its schema or
+letting an agent use it. Record one `SourceReceipt(source, run_id, rows)` per
+source at the loader: `rows=0` for a successful empty response, `rows=None` for
+a failure. Use a fresh run ID for each batch and pass only the terminal outcome
+after retries. Do not derive receipts from the batch you are checking.
+Record success only after validating the response shape, requested interval,
+and all required pages. A missing response field or failed later page is not
+an empty success. The run ID identifies this fetch; it does not validate the
+data's reporting interval.
+
+Set `expected_sources` from a configured roster or a separately verified,
+complete catalog. A list built from the fetched rows or a partial discovery
+response cannot reveal sources that were skipped.
+
+```python
+from datatrusted import SourceReceipt, check_input, check_sources
+
+coverage = check_sources(
+    batch,  # pandas DataFrame with a loader-assigned "source" column
+    expected_sources=("audio", "web"),
+    receipts=receipts,  # e.g. [SourceReceipt("audio", run_id, 2), SourceReceipt("web", run_id, 0)]
+    run_id=run_id,
+)
+table = check_input(batch, required_columns=("record_id",))
+if coverage.passed and table.passed:
+    latest_accepted = batch
+```
+
+[Try the pinned preview in Colab](https://colab.research.google.com/github/AhmadSuweiti/datatrusted/blob/7e2568a762b838ec20f06931302e3ec3b1a205b5/examples/source_receipts.ipynb) if you want to run the demo without cloning the repository. Choose **Runtime → Run all**. A Google sign-in may be required to start the runtime; the notebook uses only synthetic data.
+
+| Web fetch | Batch accepted? | Last accepted run |
+| --- | --- | --- |
+| Succeeded with zero rows | Yes | `web-empty` |
+| Timed out | No | `web-empty` |
+
+Run `python examples/source_receipts.py` from a source checkout with datatrusted
+installed from that checkout. The same rows pass when the web fetch succeeds
+with zero rows and fail when it times out. No network or API key is required
+to run the example. The check compares metadata against the payload; it does
+not authenticate sources or store snapshots.
+
+For a whole-table Airtable refresh, even an ordinary final page can be the
+result of a `maxRecords` cap or a view/filter rather than full coverage.
+See the [offline Airtable-shaped recipe](examples/airtable_scope.py):
+`python examples/airtable_scope.py` checks the request's intended table and
+field projection before trusting a receipt, preserves a verified optional
+blank as null (not zero), and retains the previous snapshot on failure.
+Verify actual field access as well as schema, and use a distinct snapshot for
+intentionally filtered data. Reading all pages does not guarantee snapshot
+isolation during concurrent edits. This is an example, not an Airtable client.
 
 ### `compare_splits(train_df, test_df, target=None) → DriftReport`
 

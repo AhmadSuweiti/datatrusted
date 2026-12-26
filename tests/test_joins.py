@@ -152,3 +152,44 @@ class TestCheckJoin:
         report = check_join(frame, frame, on="id")
         assert any("ambiguous in left" in warning for warning in report.warnings)
         assert any("Join not checked" in warning for warning in report.warnings)
+
+    @pytest.mark.parametrize("left_collision,right_collision", [
+        (True, False), (False, True), (True, True),
+    ])
+    def test_key_shared_with_row_index_name_is_not_checked(self, left_collision, right_collision):
+        left = pd.DataFrame({"id": [1], "x": [3]})
+        right = pd.DataFrame({"id": [1], "y": [5]})
+        if left_collision:
+            left = left.rename_axis("id")
+        if right_collision:
+            right = right.rename_axis("id")
+        with pytest.raises(ValueError):
+            left.merge(right, on="id")
+        report = check_join(left, right, on="id")
+        assert any("Join not checked" in warning for warning in report.warnings)
+        assert any("ambiguous in left" in warning for warning in report.warnings) == left_collision
+        assert any("ambiguous in right" in warning for warning in report.warnings) == right_collision
+
+    def test_composite_key_shared_with_index_name_is_not_checked(self):
+        left = pd.DataFrame({"id": [1], "region": ["a"]}).rename_axis("region")
+        right = pd.DataFrame({"id": [1], "region": ["a"]})
+        with pytest.raises(ValueError):
+            left.merge(right, on=["id", "region"])
+        report = check_join(left, right, on=["id", "region"])
+        assert any("['region'] ambiguous in left" in warning for warning in report.warnings)
+        assert any("Join not checked" in warning for warning in report.warnings)
+
+    def test_key_shared_with_row_multiindex_level_is_not_checked(self):
+        left = pd.DataFrame({"id": [1]}, index=pd.MultiIndex.from_tuples([(5, 6)], names=["a", "id"]))
+        right = pd.DataFrame({"id": [1]})
+        with pytest.raises(ValueError):
+            left.merge(right, on="id")
+        report = check_join(left, right, on="id")
+        assert any("ambiguous in left" in warning for warning in report.warnings)
+        assert any("Join not checked" in warning for warning in report.warnings)
+
+    def test_non_key_index_name_is_allowed(self):
+        left = pd.DataFrame({"id": [1]}).rename_axis("record")
+        right = pd.DataFrame({"id": [1]}).rename_axis("other")
+        assert len(left.merge(right, on="id")) == 1
+        assert check_join(left, right, on="id").warnings == []
