@@ -187,6 +187,9 @@ Most data quality bugs surface late — after a model is in production, or after
 | **Join integrity** | Duplicate join keys, unmatched keys, many-to-many detection |
 | **Rule validation** | Not-null, unique, numeric range, non-negative, date not in future, allowed values |
 | **Trust score** | A single 0–100 score derived from all checks, with transparent penalties |
+| **Agent input gate** (`check_input`) | Blocks incomplete batches, missing required columns, missing expected values, invalid headers and failed validation rules |
+| **Source receipt checks** (`check_sources`) | Distinguishes successful empty responses from failed fetches; detects missing, duplicate or stale receipts and row-count mismatches |
+| **AI agent integration** | Tested optional OpenAI Agents SDK example refuses reporting-tool calls when the refresh fails validation |
 
 ---
 
