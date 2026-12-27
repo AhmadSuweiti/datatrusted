@@ -58,6 +58,8 @@ from datatrusted.rules import (
     Validator,
 )
 
+from datatrusted.sources import SourceCheck, SourceIssue, SourceReceipt, check_sources
+
 __version__ = "0.1.1"
 __author__ = "datatrusted contributors"
 
@@ -67,6 +69,7 @@ __all__ = [
     "compare_splits",
     "check_join",
     "check_input",
+    "check_sources",
     "Validator",
     # Report objects
     "AuditReport",
@@ -74,6 +77,9 @@ __all__ = [
     "JoinReport",
     "InputCheck",
     "InputIssue",
+    "SourceCheck",
+    "SourceIssue",
+    "SourceReceipt",
     "ValidationResult",
     # Data models
     "RuleViolation",
