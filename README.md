@@ -175,7 +175,7 @@ Most data quality bugs surface late — after a model is in production, or after
 
 ## Features
 
-| Check | What it detects |
+| Feature | What it provides |
 |---|---|
 | **Schema / types** | Numeric data stored as strings, unparsed datetime columns, constant columns, high-cardinality object columns |
 | **Missing values** | Per-column counts and percentages, configurable threshold flagging |
@@ -186,8 +186,9 @@ Most data quality bugs surface late — after a model is in production, or after
 | **Train/test drift** | Numeric mean shift, categorical TVD, missing / unseen categories |
 | **Join integrity** | Duplicate join keys, unmatched keys, many-to-many detection |
 | **Rule validation** | Not-null, unique, numeric range, non-negative, date not in future, allowed values |
-| **Trust score** | A single 0–100 score derived from all checks, with transparent penalties |
-| **Agent input gate** (`check_input`) | Blocks incomplete batches, missing required columns, missing expected values, invalid headers and failed validation rules |
+| **Audit trust score** | A heuristic 0–100 score for `audit()` findings, with transparent penalties; not a refresh verdict |
+| **HTML & Markdown reports** | Export an `AuditReport` with per-check findings |
+| **Agent input gate** (`check_input`) | Pass/fail against configured required columns, row count, expected values, and validation rules; also rejects ambiguous headers |
 | **Source receipt checks** (`check_sources`) | Distinguishes successful empty responses from failed fetches; detects missing, duplicate or stale receipts and row-count mismatches |
 | **AI agent integration** | Tested optional OpenAI Agents SDK example refuses reporting-tool calls when the refresh fails validation |
 
@@ -457,7 +458,7 @@ Validator()
 
 ## Trust score
 
-The score starts at 100 and deducts points for detected issues. The table below shows the penalty logic, which lives in `datatrusted/report.py` and is easy to adjust:
+The audit score starts at 100 and deducts points for detected issues. It summarizes `audit()` findings only: separate input, source receipt, join and drift checks do not affect it. A high score is not a reason to override a failed refresh gate. The table below shows the penalty logic, which lives in `datatrusted/report.py` and is easy to adjust:
 
 | Issue | Penalty |
 |---|---|
