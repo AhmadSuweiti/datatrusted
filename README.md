@@ -10,6 +10,68 @@ It audits a pandas DataFrame in one function call and returns a structured repor
 
 ---
 
+## Try the released package: one table, two source outcomes
+
+A reporting agent receives two rows from its audio feed and none from its
+web feed. Was the web feed successfully empty, or did it time out? Those
+two cases can have identical rows but should not trigger the same action.
+
+Try this in a clean Python environment; no repository clone, AI SDK, API
+key, or external data source is needed.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install datatrusted==0.2.0
+```
+
+On Windows, activate with `.venv\Scripts\activate` in Command Prompt or
+`.venv\Scripts\Activate.ps1` in PowerShell.
+
+Save the following as `demo.py` and run `python demo.py`.
+
+```python
+from importlib.metadata import version
+import pandas as pd
+from datatrusted import SourceReceipt, Validator, check_input, check_sources
+
+assert version("datatrusted") == "0.2.0"
+
+rows = pd.DataFrame({"record_id": [1, 2], "source": ["audio", "audio"]})
+last_good = None
+
+for run, web_rows in (("web-empty", 0), ("web-timeout", None)):
+    receipts = (
+        SourceReceipt("audio", run, 2),
+        SourceReceipt("web", run, web_rows),
+    )
+    sources = check_sources(
+        rows, expected_sources=("audio", "web"), receipts=receipts, run_id=run
+    )
+    schema = check_input(
+        rows, required_columns=("record_id",),
+        validator=Validator().unique("record_id"),
+    )
+    accepted = sources.passed and schema.passed
+    if accepted:
+        last_good = (run, rows.copy())   # In-memory example, not durable storage.
+    codes = [issue.code for issue in (*sources.issues, *schema.issues)]
+    print(run, accepted, last_good[0] if last_good else None, codes)
+```
+
+Expected output:
+
+```text
+web-empty True web-empty []
+web-timeout False web-empty ['source_fetch_failed']
+```
+
+Only a verified refresh replaces the previous good snapshot. The retained
+run is **not current** after a failed refresh; label its age and scope if
+you display it. Receipts are supplied by the trusted loader, not inferred
+from the rows. See [source receipt checks](#check-that-every-source-actually-responded)
+for the full contract and limitations.
+
 ## Before your AI agent reads a table
 
 **A batch can pass every row check and still be missing a source.** In the example
