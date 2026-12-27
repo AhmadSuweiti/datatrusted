@@ -60,7 +60,7 @@ from datatrusted.rules import (
 
 from datatrusted.sources import SourceCheck, SourceIssue, SourceReceipt, check_sources
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 __author__ = "datatrusted contributors"
 
 __all__ = [
