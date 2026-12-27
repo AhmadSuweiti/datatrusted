@@ -67,3 +67,24 @@ jobs:
           ], verdicts
           PY
           "$py" -I airtable_scope.py
+  openai-agents-example:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exercise optional offline SDK tool guard with installed wheel
+        run: |
+          set -eu
+          wheel_dir="$(mktemp -d)"
+          test_dir="$(mktemp -d)"
+          python -m pip wheel --no-deps --wheel-dir "$wheel_dir" .
+          python -m venv "$test_dir/venv"
+          py="$test_dir/venv/bin/python"
+          "$py" -I -m pip install "$wheel_dir"/*.whl "openai-agents==0.30.0" "pandas>=3,<4"
+          "$py" -I -m pip check
+          cp examples/openai_agents_guard.py "$test_dir/"
+          cd "$test_dir"
+          unset OPENAI_API_KEY
+          "$py" -I openai_agents_guard.py

@@ -55,6 +55,39 @@ batch remains available; the complete all-zero batch passes. The demo also
 writes HTML audit reports locally for inspection. The gate verdict and the
 audit report are separate: row-level audits do not infer source coverage.
 
+### Guard an OpenAI Agents SDK function tool
+
+The optional [offline example](examples/openai_agents_guard.py) runs the actual
+SDK tool dispatcher with a scripted model. A completed web fetch with zero
+rows allows the reporting tool to run; the identical table with a timed-out
+web fetch does not. Stale receipts and invalid schema also block the tool,
+including on repeated calls.
+
+From a current checkout, use an isolated Python 3.12 environment:
+
+```bash
+python3.12 -m venv .venv-agents
+source .venv-agents/bin/activate
+python -m pip install . "openai-agents==0.30.0"
+python examples/openai_agents_guard.py
+```
+
+On Windows, activate with `.venv-agents\Scripts\activate` (Command Prompt)
+or `.venv-agents\Scripts\Activate.ps1` (PowerShell). The SDK is optional:
+Datatrusted itself does not require it. Install from the checkout rather than
+an older PyPI release that lacks source receipts. No API key is needed;
+the example disables tracing and asserts that it makes no socket connections.
+This tests dispatch behavior, not a hosted model's response quality.
+
+In a real application, the trusted loader must own the expected roster, run ID,
+terminal receipts, and snapshot. Evaluate the schema and receipts against the
+same private snapshot the guarded tool reads, and make sure the agent has no
+alternate path to the raw records. A rejected tool returns a fixed message,
+not the dataset or receipt details. Guardrails on one function do not protect
+other tools, attest to source authenticity, or provide authorization; enforce
+those controls separately. If using a last-good snapshot, label its age and
+scope rather than silently presenting it as current.
+
 ## Why datatrusted?
 
 Most data quality bugs surface late — after a model is in production, or after an analysis has been shared. The root causes are almost always things that could have been caught early:
