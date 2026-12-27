@@ -57,13 +57,23 @@ audit report are separate: row-level audits do not infer source coverage.
 
 ### Guard an OpenAI Agents SDK function tool
 
-The optional [offline example](examples/openai_agents_guard.py) runs the actual
+The optional [offline example](https://github.com/AhmadSuweiti/datatrusted/blob/8c9977a37d1b4473e6c4844fc8c13ace2af6ac84/examples/openai_agents_guard.py) runs the actual
 SDK tool dispatcher with a scripted model. A completed web fetch with zero
 rows allows the reporting tool to run; the identical table with a timed-out
 web fetch does not. Stale receipts and invalid schema also block the tool,
 including on repeated calls.
 
-From a current checkout, use an isolated Python 3.12 environment:
+For the v0.2.0 PyPI release, create a clean Python 3.12 environment and install:
+
+```bash
+python3.12 -m venv .venv-agents
+source .venv-agents/bin/activate
+python -m pip install "datatrusted==0.2.0" "openai-agents==0.30.0"
+```
+
+Save the linked matching example as `openai_agents_guard.py`, then run
+`python openai_agents_guard.py`. If developing from a current source checkout
+instead, use the checkout's version of the example and install from that checkout:
 
 ```bash
 python3.12 -m venv .venv-agents
@@ -74,8 +84,7 @@ python examples/openai_agents_guard.py
 
 On Windows, activate with `.venv-agents\Scripts\activate` (Command Prompt)
 or `.venv-agents\Scripts\Activate.ps1` (PowerShell). The SDK is optional:
-Datatrusted itself does not require it. Install from the checkout rather than
-an older PyPI release that lacks source receipts. No API key is needed;
+Datatrusted itself does not require it. Earlier PyPI releases lack source receipts. No API key is needed;
 the example disables tracing and asserts that it makes no socket connections.
 This tests dispatch behavior, not a hosted model's response quality.
 
@@ -353,7 +362,7 @@ not authenticate sources or store snapshots.
 
 For a whole-table Airtable refresh, even an ordinary final page can be the
 result of a `maxRecords` cap or a view/filter rather than full coverage.
-See the [offline Airtable-shaped recipe](examples/airtable_scope.py):
+See the [offline Airtable-shaped recipe](https://github.com/AhmadSuweiti/datatrusted/blob/9633bb437f6a12add15e24bb9818e8d8d241046e/examples/airtable_scope.py):
 `python examples/airtable_scope.py` checks the request's intended table and
 field projection before trusting a receipt, preserves a verified optional
 blank as null (not zero), and retains the previous snapshot on failure.
@@ -506,4 +515,4 @@ result = Validator().add_rule(NoWhitespaceRule("username")).validate(df)
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/AhmadSuweiti/datatrusted/blob/9633bb437f6a12add15e24bb9818e8d8d241046e/LICENSE).
