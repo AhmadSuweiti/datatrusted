@@ -436,6 +436,57 @@ Verify actual field access as well as schema, and use a distinct snapshot for
 intentionally filtered data. Reading all pages does not guarantee snapshot
 isolation during concurrent edits. This is an example, not an Airtable client.
 
+### Reuse a data contract across refreshes
+
+This API is available in the development checkout; it is not in PyPI v0.2.0.
+
+For repeated agent or reporting refreshes, `DataContract` combines the
+source receipt and input gates into one reusable, immutable policy. Define
+the source roster independently, and explicitly update the policy revision
+when requirements change.
+
+```python
+from datatrusted import DataContract
+
+contract = DataContract(
+    name="monthly-report",
+    revision="1",
+    expected_sources=("audio", "web"),
+    required_columns=("record_id", "downloads"),
+    not_null=("record_id", "downloads"),
+    unique=("record_id",),
+)
+
+result = contract.check(batch, receipts=receipts, run_id=run_id)
+if result.passed:
+    latest_accepted = batch
+```
+
+A contract owns copies of the supplied source and column lists, so changing
+those lists later cannot silently alter its requirements. The `name` and
+`revision` are caller-defined labels, not a registry or content hash. The
+contract uses the same raw source-labeled DataFrame for both checks; it
+supports required columns, minimum row count, and built-in not-null and
+single-column uniqueness rules. Multiple names in `unique` mean separate
+checks, not a combined key. It does not accept mutable Validator objects.
+Use separate checks for other rules. Set `min_rows=0` explicitly to permit a
+wholly empty verified batch.
+
+The combined verdict is not a freshness policy or a guarantee of publication
+eligibility. Validate the provider's actual request scope, terminal pagination,
+and period readiness independently. See `python examples/reusable_contract.py`
+from a checkout with the library installed: a fictional catalog has 52 expected
+sources, but one adapter skips its advertised continuation and discovers only
+50. Consistent receipts from those 50 sources pass a self-derived roster and
+fail the independent contract. A nonterminal catalog must still be rejected
+even when every expected receipt matches. Keep previous accepted snapshots
+separately and only promote after all application checks pass.
+
+`result.to_dict()` contains local diagnostics, including configured identifiers
+and counts; don't send it to an untrusted sink or hosted model by default.
+Return fixed refusal text to an agent and explicitly select appropriate event
+fields for shared logs.
+
 ### `compare_splits(train_df, test_df, target=None) → DriftReport`
 
 ### `check_join(left, right, on) → JoinReport`
