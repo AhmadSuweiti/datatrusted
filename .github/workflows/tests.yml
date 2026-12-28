@@ -39,7 +39,7 @@ jobs:
           py="$test_dir/venv/bin/python"
           "$py" -I -m pip install "$wheel_dir"/*.whl pytest "$PANDAS_SPEC" "$NUMPY_SPEC"
           "$py" -I -m pip check
-          cp -r tests pyproject.toml examples/source_receipts.py examples/airtable_scope.py "$test_dir/"
+          cp -r tests pyproject.toml examples/source_receipts.py examples/airtable_scope.py examples/reusable_contract.py "$test_dir/"
           cd "$test_dir"
           "$py" -I - <<'PY'
           import sys
@@ -67,6 +67,7 @@ jobs:
           ], verdicts
           PY
           "$py" -I airtable_scope.py
+          "$py" -I reusable_contract.py
   openai-agents-example:
     runs-on: ubuntu-24.04
     steps:

@@ -30,6 +30,7 @@ Quick start::
 """
 
 from datatrusted.audit import audit
+from datatrusted.contracts import ContractCheck, DataContract
 from datatrusted.drift import compare_splits
 from datatrusted.joins import check_join
 from datatrusted.models import (
@@ -70,12 +71,14 @@ __all__ = [
     "check_join",
     "check_input",
     "check_sources",
+    "DataContract",
     "Validator",
     # Report objects
     "AuditReport",
     "DriftReport",
     "JoinReport",
     "InputCheck",
+    "ContractCheck",
     "InputIssue",
     "SourceCheck",
     "SourceIssue",
