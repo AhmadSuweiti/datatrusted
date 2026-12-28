@@ -154,6 +154,36 @@ class TestDateNotInFutureRule:
         assert v.affected_rows == 1
 
 
+    @pytest.mark.parametrize("values", [
+        ["2020-01-01T01:00:00+01:00", "2020-01-01T02:00:00+02:00"],
+        ["2020-01-01T01:00:00+01:00", "2099-01-01T02:00:00+02:00"],
+        ["2020-01-01T01:00:00", "2099-01-01T02:00:00+02:00"],
+        ["not-a-date", "2020-01-01"],
+        ["NaT", "2020-01-01"],
+        ["", "2020-01-01"],
+    ])
+    def test_unparseable_dates_report_violation(self, values):
+        df = pd.DataFrame({"dt": values})
+        result = Validator().date_not_in_future("dt").validate(df)
+        assert not result.is_valid
+        assert result.violations[0].rule == "date_not_in_future"
+        assert result.violations[0].description == "Column 'dt' could not be parsed as dates."
+
+    def test_consistent_offset(self):
+        df = pd.DataFrame({"dt": [
+            "2020-01-01T01:00:00+01:00", "2099-01-01T02:00:00+01:00",
+        ]})
+        violation = DateNotInFutureRule("dt").validate(df)
+        assert violation is not None
+        assert violation.affected_rows == 1
+        assert "in the future" in violation.description
+
+    @pytest.mark.parametrize("values", [[], [None, pd.NaT], ["2020-01-01", None]])
+    def test_empty_or_nulls_ignored(self, values):
+        df = pd.DataFrame({"dt": values})
+        assert DateNotInFutureRule("dt").validate(df) is None
+
+
 # ---------------------------------------------------------------------------
 # AllowedValuesRule
 # ---------------------------------------------------------------------------

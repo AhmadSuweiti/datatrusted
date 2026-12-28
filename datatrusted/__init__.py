@@ -30,6 +30,7 @@ Quick start::
 """
 
 from datatrusted.audit import audit
+from datatrusted.contracts import ContractCheck, DataContract
 from datatrusted.decisions import DecisionExample, DecisionModel, InputDecision
 from datatrusted.drift import compare_splits
 from datatrusted.joins import check_join
@@ -59,7 +60,9 @@ from datatrusted.rules import (
     Validator,
 )
 
-__version__ = "0.1.1"
+from datatrusted.sources import SourceCheck, SourceIssue, SourceReceipt, check_sources
+
+__version__ = "0.2.0"
 __author__ = "datatrusted contributors"
 
 __all__ = [
@@ -68,6 +71,8 @@ __all__ = [
     "compare_splits",
     "check_join",
     "check_input",
+    "check_sources",
+    "DataContract",
     "DecisionModel",
     "DecisionExample",
     "InputDecision",
@@ -77,7 +82,11 @@ __all__ = [
     "DriftReport",
     "JoinReport",
     "InputCheck",
+    "ContractCheck",
     "InputIssue",
+    "SourceCheck",
+    "SourceIssue",
+    "SourceReceipt",
     "ValidationResult",
     # Data models
     "RuleViolation",

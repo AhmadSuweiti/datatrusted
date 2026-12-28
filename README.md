@@ -10,6 +10,68 @@ It audits a pandas DataFrame in one function call and returns a structured repor
 
 ---
 
+## Try the released package: one table, two source outcomes
+
+A reporting agent receives two rows from its audio feed and none from its
+web feed. Was the web feed successfully empty, or did it time out? Those
+two cases can have identical rows but should not trigger the same action.
+
+Try this in a clean Python environment; no repository clone, AI SDK, API
+key, or external data source is needed.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install datatrusted==0.2.0
+```
+
+On Windows, activate with `.venv\Scripts\activate` in Command Prompt or
+`.venv\Scripts\Activate.ps1` in PowerShell.
+
+Save the following as `demo.py` and run `python demo.py`.
+
+```python
+from importlib.metadata import version
+import pandas as pd
+from datatrusted import SourceReceipt, Validator, check_input, check_sources
+
+assert version("datatrusted") == "0.2.0"
+
+rows = pd.DataFrame({"record_id": [1, 2], "source": ["audio", "audio"]})
+last_good = None
+
+for run, web_rows in (("web-empty", 0), ("web-timeout", None)):
+    receipts = (
+        SourceReceipt("audio", run, 2),
+        SourceReceipt("web", run, web_rows),
+    )
+    sources = check_sources(
+        rows, expected_sources=("audio", "web"), receipts=receipts, run_id=run
+    )
+    schema = check_input(
+        rows, required_columns=("record_id",),
+        validator=Validator().unique("record_id"),
+    )
+    accepted = sources.passed and schema.passed
+    if accepted:
+        last_good = (run, rows.copy())   # In-memory example, not durable storage.
+    codes = [issue.code for issue in (*sources.issues, *schema.issues)]
+    print(run, accepted, last_good[0] if last_good else None, codes)
+```
+
+Expected output:
+
+```text
+web-empty True web-empty []
+web-timeout False web-empty ['source_fetch_failed']
+```
+
+Only a verified refresh replaces the previous good snapshot. The retained
+run is **not current** after a failed refresh; label its age and scope if
+you display it. Receipts are supplied by the trusted loader, not inferred
+from the rows. See [source receipt checks](#check-that-every-source-actually-responded)
+for the full contract and limitations.
+
 ## Before your AI agent reads a table
 
 **A batch can pass every row check and still be missing a source.** In the example
@@ -32,10 +94,21 @@ else:
     pass
 ```
 
+This example assumes one row per episode and that the loader already supplies
+integer download counts. `non_negative` checks for negative numbers; it does not
+reject placeholder text, infinity, or fractions. Validate raw counts before
+passing them to this example. If rows are split by date or country, check the
+full row key rather than requiring a globally unique `episode_id`.
+
 The gate runs locally without a model or API key. Its JSON-ready result carries
 stable issue codes, not sampled row values. It only checks the requirements you
 supply; it cannot infer expected sources or verify the underlying facts. Review
 column names and expected IDs before passing even this result to a hosted model.
+
+This example requires every feed to contribute a row. If a feed can validly
+return zero rows, use [source receipts](#check-that-every-source-actually-responded)
+instead of `expected_values={"source": ...}`. Keep `check_input` for schema
+and row rules, and set `min_rows=0` only if a wholly empty batch is allowed.
 
 Try the complete, partial, and true-zero cases with synthetic data. From a
 checkout with the library installed, run `python examples/agent_input_gate.py`.
@@ -44,30 +117,77 @@ batch remains available; the complete all-zero batch passes. The demo also
 writes HTML audit reports locally for inspection. The gate verdict and the
 audit report are separate: row-level audits do not infer source coverage.
 
-### Optional: suggest what to do when the check fails
+### Guard an OpenAI Agents SDK function tool
 
-`check_input()` still decides whether the input is usable against your rules.
-The small, local `DecisionModel` answers a different question: **what should I
-look at next?**
+The optional [offline example](https://github.com/AhmadSuweiti/datatrusted/blob/8c9977a37d1b4473e6c4844fc8c13ace2af6ac84/examples/openai_agents_guard.py) runs the actual
+SDK tool dispatcher with a scripted model. A completed web fetch with zero
+rows allows the reporting tool to run; the identical table with a timed-out
+web fetch does not. Stale receipts and invalid schema also block the tool,
+including on repeated calls.
+
+For the v0.2.0 PyPI release, create a clean Python 3.12 environment and install:
+
+```bash
+python3.12 -m venv .venv-agents
+source .venv-agents/bin/activate
+python -m pip install "datatrusted==0.2.0" "openai-agents==0.30.0"
+```
+
+Save the linked matching example as `openai_agents_guard.py`, then run
+`python openai_agents_guard.py`. If developing from a current source checkout
+instead, use the checkout's version of the example and install from that checkout:
+
+```bash
+python3.12 -m venv .venv-agents
+source .venv-agents/bin/activate
+python -m pip install . "openai-agents==0.30.0"
+python examples/openai_agents_guard.py
+```
+
+On Windows, activate with `.venv-agents\Scripts\activate` (Command Prompt)
+or `.venv-agents\Scripts\Activate.ps1` (PowerShell). The SDK is optional:
+Datatrusted itself does not require it. Earlier PyPI releases lack source receipts. No API key is needed;
+the example disables tracing and asserts that it makes no socket connections.
+This tests dispatch behavior, not a hosted model's response quality.
+
+In a real application, the trusted loader must own the expected roster, run ID,
+terminal receipts, and snapshot. Evaluate the schema and receipts against the
+same private snapshot the guarded tool reads, and make sure the agent has no
+alternate path to the raw records. A rejected tool returns a fixed message,
+not the dataset or receipt details. Guardrails on one function do not protect
+other tools, attest to source authenticity, or provide authorization; enforce
+those controls separately. If using a last-good snapshot, label its age and
+scope rather than silently presenting it as current.
+
+### Optional: suggest what to inspect when a data check fails
+
+The development checkout includes a small optional local `DecisionModel`
+(not in PyPI v0.2.0). It compares issue codes with hand-labeled examples
+using Jaccard similarity; it is not a generative model, a probability estimate,
+or a validated production classifier.
 
 ```python
 from datatrusted import DecisionModel
 
-decision = DecisionModel().recommend(gate, retries_remaining=1)
-print(decision.to_dict())
-# Example: {"action": "retry_source", "reason_code": "model_match", ...}
+# Define contract, batch, receipts and run_id as in the data contract example below.
+result = contract.check(batch, receipts=receipts, run_id=run_id)
+recommendation = DecisionModel().recommend(result, retries_remaining=1)
+print(recommendation.to_dict())  # Local diagnostic only
 ```
 
-The model compares the failed check’s issue codes with labeled examples.
-It recommends retrying a source, inspecting the schema, or reviewing the
-data. Retry is advisory, requires the caller to supply a retry budget, and
-is limited to coverage-only failures. Mixed, weak, or unfamiliar patterns can
-fall back to manual review. Recommendations never pass a failed check or
-execute an action. The model runs without a server, API key, raw rows, or
-additional dependencies.
+It accepts an `InputCheck`, `SourceCheck`, or `ContractCheck`. Recommendations
+are separate from the deterministic gate. A passing check needs no action;
+failed or unfamiliar patterns may require schema inspection or data review.
+Retry suggestions require a caller-provided retry budget and coverage-only
+issues. For `source_fetch_failed`, also pass `transient_fetch_failure=True`
+only if the trusted loader has established that the failures are retryable.
+Never enable retry just because a table is missing a source. The model cannot
+execute a retry or publish a snapshot, and a recommendation never overrides
+a rejected gate. The issue codes are intended for local diagnostics; review
+the fields before sharing any recommendation.
 
-The default examples are hand-labeled starter cases, not a production benchmark.
-If your team's incidents follow different patterns, supply your own examples:
+Supply confirmed team-specific examples instead of the hand-labeled starter
+examples when appropriate:
 
 ```python
 from datatrusted import DecisionExample, DecisionModel
@@ -94,7 +214,7 @@ Most data quality bugs surface late — after a model is in production, or after
 
 ## Features
 
-| Check | What it detects |
+| Feature | What it provides |
 |---|---|
 | **Schema / types** | Numeric data stored as strings, unparsed datetime columns, constant columns, high-cardinality object columns |
 | **Missing values** | Per-column counts and percentages, configurable threshold flagging |
@@ -105,7 +225,13 @@ Most data quality bugs surface late — after a model is in production, or after
 | **Train/test drift** | Numeric mean shift, categorical TVD, missing / unseen categories |
 | **Join integrity** | Duplicate join keys, unmatched keys, many-to-many detection |
 | **Rule validation** | Not-null, unique, numeric range, non-negative, date not in future, allowed values |
-| **Trust score** | A single 0–100 score derived from all checks, with transparent penalties |
+| **Audit trust score** | A heuristic 0–100 score for `audit()` findings, with transparent penalties; not a refresh verdict |
+| **HTML & Markdown reports** | Export an `AuditReport` with per-check findings |
+| **Agent input gate** (`check_input`) | Pass/fail against configured required columns, row count, expected values, and validation rules; also rejects ambiguous headers |
+| **Source receipt checks** (`check_sources`) | Distinguishes successful empty responses from failed fetches; detects missing, duplicate or stale receipts and row-count mismatches |
+| **AI agent integration** | Tested optional OpenAI Agents SDK example refuses reporting-tool calls when the refresh fails validation |
+| **Reusable data contracts** (development checkout) | Immutable source roster and table policy for repeated refreshes |
+| **Advisory decision model** (development checkout) | Local example-based triage of validation failures; never overrides a gate |
 
 ---
 
@@ -126,6 +252,9 @@ pip install -e ".[dev]"
 **Requirements:** Python ≥ 3.9, pandas ≥ 1.5, numpy ≥ 1.23. No other hard dependencies.
 
 ---
+
+If your environment pins pandas 1.5.x, also pin `numpy<2`. That pandas series
+cannot import with NumPy 2 even when `pip check` reports no conflicts.
 
 ## Quickstart
 
@@ -173,6 +302,15 @@ if not report.validation_result.is_valid:
     for v in report.validation_result.violations:
         print(f"[{v.rule}] {v.column}: {v.description}")
 ```
+
+The future-date rule compares against the clock at validation time. It ignores
+actual nulls (pair it with `not_null` when required), but rejects non-null values
+that cannot be parsed together as dates, including mixed timezone offsets.
+An unparseable column returns a validation failure without a known bad-row count.
+Normalize date formats and explicitly resolve timezones upstream; naive dates
+are compared with local wall time. For reproducible historical replays, use a
+custom `Rule` with a fixed, caller-supplied cutoff. The input gate is deterministic
+only when the supplied validation rules are deterministic.
 
 ### Train / test drift
 
@@ -270,6 +408,125 @@ Runs all checks and returns an `AuditReport`.
 
 Checks required columns, minimum row count, expected source values, and optional
 validation rules. Use `.passed` to gate input and `.to_dict()` for the structured result.
+The gate requires flat column headers. A pandas column MultiIndex is blocked
+with `hierarchical_column_names`; normalize it to unique labels first.
+
+For CSV exports, [pandas can rename duplicate inferred headers](https://pandas.pydata.org/docs/reference/api/pandas.read_csv.html)
+(for example, two `downloads` columns become `downloads` and `downloads.1`).
+The resulting DataFrame no longer reveals the raw duplicate, and a literal
+`downloads.1` header may be valid. Check the original header before parsing,
+using the loader's actual encoding, CSV dialect, and header-row convention.
+Check for collisions again if you normalize names, and parse the same captured
+CSV rather than fetching it again.
+
+Use a list or tuple for each `expected_values` entry when checking repeated
+refreshes. Empty entries (including consumed iterators) raise an error; omit an
+entry if you do not want coverage checked for that column.
+
+### Check that every source actually responded
+
+A source can succeed with zero rows. To distinguish that from a timeout, call
+`check_sources` on the raw, source-labeled batch before checking its schema or
+letting an agent use it. Record one `SourceReceipt(source, run_id, rows)` per
+source at the loader: `rows=0` for a successful empty response, `rows=None` for
+a failure. Use a fresh run ID for each batch and pass only the terminal outcome
+after retries. Do not derive receipts from the batch you are checking.
+Record success only after validating the response shape, requested interval,
+and all required pages. A missing response field or failed later page is not
+an empty success. The run ID identifies this fetch; it does not validate the
+data's reporting interval.
+
+Set `expected_sources` from a configured roster or a separately verified,
+complete catalog. A list built from the fetched rows or a partial discovery
+response cannot reveal sources that were skipped.
+
+```python
+from datatrusted import SourceReceipt, check_input, check_sources
+
+coverage = check_sources(
+    batch,  # pandas DataFrame with a loader-assigned "source" column
+    expected_sources=("audio", "web"),
+    receipts=receipts,  # e.g. [SourceReceipt("audio", run_id, 2), SourceReceipt("web", run_id, 0)]
+    run_id=run_id,
+)
+table = check_input(batch, required_columns=("record_id",))
+if coverage.passed and table.passed:
+    latest_accepted = batch
+```
+
+[Try the pinned preview in Colab](https://colab.research.google.com/github/AhmadSuweiti/datatrusted/blob/7e2568a762b838ec20f06931302e3ec3b1a205b5/examples/source_receipts.ipynb) if you want to run the demo without cloning the repository. Choose **Runtime → Run all**. A Google sign-in may be required to start the runtime; the notebook uses only synthetic data.
+
+| Web fetch | Batch accepted? | Last accepted run |
+| --- | --- | --- |
+| Succeeded with zero rows | Yes | `web-empty` |
+| Timed out | No | `web-empty` |
+
+Run `python examples/source_receipts.py` from a source checkout with datatrusted
+installed from that checkout. The same rows pass when the web fetch succeeds
+with zero rows and fail when it times out. No network or API key is required
+to run the example. The check compares metadata against the payload; it does
+not authenticate sources or store snapshots.
+
+For a whole-table Airtable refresh, even an ordinary final page can be the
+result of a `maxRecords` cap or a view/filter rather than full coverage.
+See the [offline Airtable-shaped recipe](https://github.com/AhmadSuweiti/datatrusted/blob/9633bb437f6a12add15e24bb9818e8d8d241046e/examples/airtable_scope.py):
+`python examples/airtable_scope.py` checks the request's intended table and
+field projection before trusting a receipt, preserves a verified optional
+blank as null (not zero), and retains the previous snapshot on failure.
+Verify actual field access as well as schema, and use a distinct snapshot for
+intentionally filtered data. Reading all pages does not guarantee snapshot
+isolation during concurrent edits. This is an example, not an Airtable client.
+
+### Reuse a data contract across refreshes
+
+This API is available in the development checkout; it is not in PyPI v0.2.0.
+
+For repeated agent or reporting refreshes, `DataContract` combines the
+source receipt and input gates into one reusable, immutable policy. Define
+the source roster independently, and explicitly update the policy revision
+when requirements change.
+
+```python
+from datatrusted import DataContract
+
+contract = DataContract(
+    name="monthly-report",
+    revision="1",
+    expected_sources=("audio", "web"),
+    required_columns=("record_id", "downloads"),
+    not_null=("record_id", "downloads"),
+    unique=("record_id",),
+)
+
+result = contract.check(batch, receipts=receipts, run_id=run_id)
+if result.passed:
+    latest_accepted = batch
+```
+
+A contract owns copies of the supplied source and column lists, so changing
+those lists later cannot silently alter its requirements. The `name` and
+`revision` are caller-defined labels, not a registry or content hash. The
+contract uses the same raw source-labeled DataFrame for both checks; it
+supports required columns, minimum row count, and built-in not-null and
+single-column uniqueness rules. Multiple names in `unique` mean separate
+checks, not a combined key. It does not accept mutable Validator objects.
+Use separate checks for other rules. Set `min_rows=0` explicitly to permit a
+wholly empty verified batch.
+
+The combined verdict is not a freshness policy or a guarantee of publication
+eligibility. Validate the provider's actual request scope, terminal pagination,
+and period readiness independently. See `python examples/reusable_contract.py`
+from a checkout with the library installed: a fictional catalog has 52 expected
+sources, but one adapter skips its advertised continuation and discovers only
+50. Consistent receipts from those 50 sources pass a self-derived roster and
+fail the independent contract. A nonterminal catalog must still be rejected
+even when every expected receipt matches. Keep previous accepted snapshots
+separately and only promote after all application checks pass.
+
+`result.to_dict()` contains local diagnostics, including configured identifiers
+and counts; don't send it to an untrusted sink or hosted model by default.
+Return fixed refusal text to an agent and explicitly select appropriate event
+fields for shared logs.
 
 ### `compare_splits(train_df, test_df, target=None) → DriftReport`
 
@@ -293,7 +550,7 @@ Validator()
 
 ## Trust score
 
-The score starts at 100 and deducts points for detected issues. The table below shows the penalty logic, which lives in `datatrusted/report.py` and is easy to adjust:
+The audit score starts at 100 and deducts points for detected issues. It summarizes `audit()` findings only: separate input, source receipt, join and drift checks do not affect it. A high score is not a reason to override a failed refresh gate. The table below shows the penalty logic, which lives in `datatrusted/report.py` and is easy to adjust:
 
 | Issue | Penalty |
 |---|---|
@@ -416,4 +673,4 @@ result = Validator().add_rule(NoWhitespaceRule("username")).validate(df)
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/AhmadSuweiti/datatrusted/blob/9633bb437f6a12add15e24bb9818e8d8d241046e/LICENSE).

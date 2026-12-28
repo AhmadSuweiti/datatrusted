@@ -82,3 +82,66 @@ def test_rejects_bad_configuration():
         DecisionModel([DecisionExample(("missing_column",), "publish")])
     with pytest.raises(ValueError):
         DecisionModel().recommend(InputCheck(1, 1, ()), retries_remaining=-1)
+
+
+def test_contract_failure_cannot_be_hidden_by_passing_input():
+    from datatrusted import DataContract, SourceReceipt
+
+    frame = pd.DataFrame({"source": ["audio"], "id": [1]})
+    contract = DataContract("report", "1", ("audio", "web"), unique=("id",))
+    failed = contract.check(frame, receipts=(
+        SourceReceipt("audio", "run", 1), SourceReceipt("web", "run", None),
+    ), run_id="run")
+    assert failed.input.passed and not failed.passed
+    model = DecisionModel()
+    assert model.recommend(failed, retries_remaining=1).action == "review_data"
+    assert model.recommend(failed.sources, retries_remaining=1).action == "review_data"
+    decision = model.recommend(failed, retries_remaining=1, transient_fetch_failure=True)
+    assert decision.action == "retry_source"
+    assert decision.issue_codes == ("source_fetch_failed",)
+    assert not failed.passed
+    assert model.recommend(failed, transient_fetch_failure=True).action == "review_data"
+    good = contract.check(frame, receipts=(
+        SourceReceipt("audio", "run", 1), SourceReceipt("web", "run", 0),
+    ), run_id="run")
+    assert model.recommend(good).action == "no_action"
+
+
+def test_model_abstains_on_failed_fetch_with_structural_failure():
+    from datatrusted import DataContract, SourceReceipt
+
+    frame = pd.DataFrame({"source": ["audio"], "id": [None]})
+    policy = DataContract("report", "1", ("audio", "web"), not_null=("id",))
+    result = policy.check(frame, receipts=(
+        SourceReceipt("audio", "run", 1), SourceReceipt("web", "run", None),
+    ), run_id="run")
+    assert not result.passed
+    model = DecisionModel([
+        DecisionExample(("source_fetch_failed", "validation_failed"), "retry_source")
+    ])
+    decision = model.recommend(result, retries_remaining=1, transient_fetch_failure=True)
+    assert decision.action == "review_data"
+    assert decision.reason_code == "retry_not_allowed"
+
+
+def test_stale_or_missing_receipt_is_not_automatically_retryable():
+    from datatrusted import SourceReceipt, check_sources
+
+    rows = pd.DataFrame({"source": ["audio"]})
+    model = DecisionModel()
+    for receipts in ((), (SourceReceipt("audio", "old", 1),)):
+        result = check_sources(rows, expected_sources=("audio",), receipts=receipts, run_id="run")
+        assert not result.passed
+        assert model.recommend(result, retries_remaining=3, transient_fetch_failure=True).action == "review_data"
+
+
+def test_example_codes_are_snapshotted_and_checked():
+    codes = ["missing_column"]
+    model = DecisionModel([DecisionExample(codes, "inspect_schema")])
+    codes.clear()
+    check = check_input(pd.DataFrame({"id": [1]}), required_columns=["missing"])
+    assert model.recommend(check).action == "inspect_schema"
+    with pytest.raises(ValueError):
+        DecisionModel([DecisionExample(iter(()), "review_data")])
+    with pytest.raises(TypeError):
+        model.recommend(check, transient_fetch_failure=1)

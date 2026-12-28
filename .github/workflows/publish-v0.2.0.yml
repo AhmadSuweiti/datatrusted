@@ -1,0 +1,150 @@
+name: Publish Datatrusted v0.2.0
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/publish-v0.2.0.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0.2.0.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: datatrusted-v0.2.0-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build approved source and check distribution metadata
+        run: |
+          set -eu
+          git merge-base --is-ancestor ae2832fd288605af4a2b0d6cf7630c68b826545f HEAD
+          git diff --exit-code ae2832fd288605af4a2b0d6cf7630c68b826545f HEAD -- . ':!.github/workflows/publish-v0.2.0.yml'
+          python -m pip install build twine
+          python -m build
+          test -f dist/datatrusted-0.2.0-py3-none-any.whl
+          test -f dist/datatrusted-0.2.0.tar.gz
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 2
+          python -m twine check --strict dist/*
+          sha256sum dist/* > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: datatrusted-v0.2.0
+          path: |
+            dist/
+            SHA256SUMS
+          if-no-files-found: error
+  wheel-tests:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: '3.9'
+            pandas: 'pandas==1.5.3'
+            numpy: 'numpy==1.23.5'
+          - python: '3.12'
+            pandas: 'pandas>=2.3,<3'
+            numpy: 'numpy>=1.26'
+          - python: '3.12'
+            pandas: 'pandas>=3,<4'
+            numpy: 'numpy>=1.26'
+          - python: '3.13'
+            pandas: 'pandas>=3,<4'
+            numpy: 'numpy>=1.26'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: datatrusted-v0.2.0
+          path: release-artifacts
+      - name: Verify and test exact release wheel outside checkout
+        env:
+          PANDAS_SPEC: ${{ matrix.pandas }}
+          NUMPY_SPEC: ${{ matrix.numpy }}
+        run: |
+          set -eu
+          (cd release-artifacts && sha256sum -c SHA256SUMS)
+          wheel="$PWD/release-artifacts/dist/datatrusted-0.2.0-py3-none-any.whl"
+          test_dir="$(mktemp -d)"
+          python -m venv "$test_dir/venv"
+          py="$test_dir/venv/bin/python"
+          "$py" -I -m pip install "$wheel" pytest "$PANDAS_SPEC" "$NUMPY_SPEC"
+          "$py" -I -m pip check
+          cp -r tests pyproject.toml examples "$test_dir/"
+          cd "$test_dir"
+          "$py" -I -c 'import datatrusted,sys; from pathlib import Path; assert datatrusted.__version__ == "0.2.0"; assert Path(datatrusted.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())'
+          "$py" -I -m pytest
+          "$py" -I examples/source_receipts.py
+          "$py" -I examples/airtable_scope.py
+  source-and-sdk:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: datatrusted-v0.2.0
+          path: release-artifacts
+      - name: Verify source archive and offline SDK integration
+        run: |
+          set -eu
+          (cd release-artifacts && sha256sum -c SHA256SUMS)
+          sdist="$PWD/release-artifacts/dist/datatrusted-0.2.0.tar.gz"
+          wheel="$PWD/release-artifacts/dist/datatrusted-0.2.0-py3-none-any.whl"
+          test_dir="$(mktemp -d)"
+          python -m venv "$test_dir/sdist-venv"
+          python -m venv "$test_dir/sdk-venv"
+          sp="$test_dir/sdist-venv/bin/python"
+          ap="$test_dir/sdk-venv/bin/python"
+          "$sp" -I -m pip install "$sdist" pytest 'pandas>=3,<4'
+          "$ap" -I -m pip install "$wheel" 'openai-agents==0.30.0' 'pandas>=3,<4'
+          "$sp" -I -m pip check
+          "$ap" -I -m pip check
+          cp -r tests pyproject.toml examples "$test_dir/"
+          cd "$test_dir"
+          "$sp" -I -c 'import datatrusted; assert datatrusted.__version__ == "0.2.0"'
+          "$sp" -I -m pytest
+          "$sp" -I examples/source_receipts.py
+          unset OPENAI_API_KEY
+          "$ap" -I examples/openai_agents_guard.py
+  publish:
+    needs: [build, wheel-tests, source-and-sdk]
+    if: github.ref == 'refs/heads/main' && github.repository == 'AhmadSuweiti/datatrusted' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi-v0.2.0
+      url: https://pypi.org/project/datatrusted/0.2.0/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: datatrusted-v0.2.0
+          path: release-artifacts
+      - name: Check exact distribution checksums
+        run: cd release-artifacts && sha256sum -c SHA256SUMS
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: release-artifacts/dist/
