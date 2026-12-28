@@ -103,11 +103,13 @@ The separate Studio preview CI workflow runs the Python tests, TypeScript build 
 DOM smoke on relevant changes; it does not require a visual browser. The DOM
 smoke test runs the compiled app against the real localhost Python
 server through jsdom. Set `STUDIO_PYTHON` to select its Python executable or
-`STUDIO_TEST_PORT` to use a different test port. Optional visual/browser smoke
-is `python tests/browser_smoke.py <python-with-datatrusted> <chromium-path>`
-with Playwright installed separately. It was attempted but could not launch a
-browser in this testing environment (system launcher had no Chromium binary,
-and the Playwright download endpoint returned HTTP 403).
+`STUDIO_TEST_PORT` to use a different test port. Real-browser smoke uses installed Chrome in the Studio CI workflow at both
+desktop and narrow viewport sizes, without a separate browser download. For
+a local check with Chrome installed, install `playwright==1.66.1` separately
+and run `python tests/browser_smoke.py python chrome` (or pass an explicit
+Chromium executable instead of `chrome`). CI captures fictional empty-state
+and checked-join screenshots as artifacts. This is a Linux headless test,
+not a verified Windows/macOS installation.
 
 A local synthetic run (Linux x86-64, Python 3.12.16, pandas 3.1.2) used 100,000
 four-column facts and a 10,000-row two-column dimension. All input/output
