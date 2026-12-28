@@ -52,7 +52,7 @@ def test_valid_quoted_and_bom_header():
 def test_typed_filter_and_empty_gate():
     w = Workspace()
     data = w.upload("data", "a,b,c\n1,x,true\n2,y,false\n,z,true\n")
-    for args in [("a", "gt", "1"), ("b", "lt", "z"), ("a", "eq", float("inf")), ("c", "eq", "true")]:
+    for args in [("a", "gt", "1.5"), ("b", "lt", "z"), ("a", "eq", float("inf")), ("c", "eq", "true")]:
         with pytest.raises(StudioError):
             w.filter(data["id"], *args)
     out = w.filter(data["id"], "a", "ne", 1)
@@ -161,3 +161,57 @@ def test_import_preserves_zero_prefix_and_literal_na():
     assert frame["region"].iloc[0] == "NA"
     assert pd.isna(frame["region"].iloc[1])
     assert frame["amount"].tolist() == [1, 2]
+
+
+def test_wide_integer_import_filter_and_left_join_exact_identity():
+    w = Workspace()
+    low, high = 2**53, 2**53 + 1
+    invoices = w.upload("invoices", f"invoice,line\n{low},1\n{high},2\n")
+    dimension = w.upload("dimension", f"invoice,reference\n{low},{high}\n")
+    assert invoices["columns"][0]["kind"] == "integer"
+    assert w.preview(invoices["id"])["rows"] == [[str(low), 1], [str(high), 2]]
+    result = w.filter(invoices["id"], "invoice", "eq", str(high))
+    assert w.preview(result["id"])["rows"] == [[str(high), 2]]
+    for invalid in ("9007199254740990.9", 9007199254740990.9, "1e4", "0x10", True, str(2**63)):
+        with pytest.raises(StudioError):
+            w.filter(invoices["id"], "invoice", "eq", invalid)
+    plan = w.inspect_join(invoices["id"], dimension["id"], ["invoice"], "left", "many_to_one")
+    assert plan["allowed"] and plan["report"]["unmatched_left"] == 1
+    result = w.join(invoices["id"], dimension["id"], ["invoice"], "left", "many_to_one")
+    assert w.preview(result["id"])["rows"] == [[str(low), 1, str(high)], [str(high), 2, None]]
+    nulls = w.upload("with null", f"invoice,line\n{low},1\n{high},2\n,3\n")
+    assert w.preview(nulls["id"])["rows"] == [[str(low), 1], [str(high), 2], [None, 3]]
+    mixed = w.upload("mixed", f"invoice,line\n{high},1\n1.5,2\n")
+    assert mixed["columns"][0]["kind"] == "text"
+    assert w.preview(mixed["id"])["rows"] == [[str(high), 1], ["1.5", 2]]
+
+
+def test_integer_float_join_blocked_before_inspection_or_execution(monkeypatch):
+    w = Workspace()
+    low = 2**53
+    left = w.upload("invoices", f"invoice,line\n{low},1\n{low+1},2\n")
+    right = w.upload("floating", f"invoice,reference\n{low}.0,first\n")
+    assert right["columns"][0]["kind"] == "number"
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Incompatible types must not be checked or merged")
+    monkeypatch.setattr(engine, "check_join", unexpected)
+    monkeypatch.setattr(pd.DataFrame, "merge", unexpected)
+    plan = w.inspect_join(left["id"], right["id"], ["invoice"], "left", "many_to_one")
+    assert not plan["allowed"] and plan["report"] is None
+    assert "incompatible column types" in plan["reasons"][0]
+    with pytest.raises(StudioError):
+        w.join(left["id"], right["id"], ["invoice"], "left", "many_to_one")
+
+def test_integer_range_and_signed_boundaries():
+    w = Workspace()
+    lo, hi = -(2**63), 2**63 - 1
+    item = w.upload("bounds", f"n,tag\n{lo},min\n{hi},max\n,missing\n")
+    assert w.preview(item["id"])["rows"] == [[str(lo), "min"], [str(hi), "max"], [None, "missing"]]
+    assert w.preview(w.filter(item["id"], "n", "eq", str(hi))["id"])["rows"] == [[str(hi), "max"]]
+    assert w.preview(w.filter(item["id"], "n", "eq", str(lo))["id"])["rows"] == [[str(lo), "min"]]
+    for value in (str(hi + 1), str(lo - 1)):
+        with pytest.raises(StudioError, match="outside"):
+            w.filter(item["id"], "n", "eq", value)
+    text = w.upload("outside", f"n\n{hi+1}\n{hi}\n")
+    assert text["columns"][0]["kind"] == "text"
+    assert w.preview(text["id"])["rows"] == [[str(hi+1)], [str(hi)]]

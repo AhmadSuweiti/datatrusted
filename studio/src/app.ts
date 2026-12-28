@@ -1,4 +1,4 @@
-type Kind = "number" | "boolean" | "text";
+type Kind = "integer" | "number" | "boolean" | "text";
 type Column = { name: string; dtype: string; kind: Kind };
 type Profile = { score: number; summary: string; warnings: string[]; missing_cells: number;
   duplicate_rows: number; input_gate: { passed: boolean; issues: { code: string }[] } };
@@ -7,9 +7,9 @@ type Dataset = { id: string; name: string; rows: number; columns: Column[]; prof
 type State = { datasets: Dataset[]; limits: { rows: number; columns: number; cells: number; preview_rows: number } };
 type Cell = string | number | boolean | null;
 type Preview = { id: string; rows: Cell[][] };
-type Plan = { allowed: boolean; reasons: string[]; max_output_rows: number; output_columns: number;
+type Plan = { allowed: boolean; reasons: string[]; max_output_rows: number | null; output_columns: number | null;
   inspection_ms: number; report: { warnings: string[]; left_duplicates: number; right_duplicates: number;
-    unmatched_left: number; unmatched_right: number; is_many_to_many: boolean } };
+    unmatched_left: number; unmatched_right: number; is_many_to_many: boolean } | null };
 class APIError extends Error { constructor(message: string, public plan?: Plan) { super(message); } }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -62,10 +62,10 @@ function metric(label: string, value: string, note: string, tone = "") {
 function updateOps() {
   const col = active()?.columns.find(c => c.name === $<HTMLSelectElement>("filter-column").value);
   const ops = [["eq", "Equals"], ["ne", "Not equal"]];
-  if (col?.kind === "number") ops.push(["gt", "Greater than"], ["gte", "Greater or equal"], ["lt", "Less than"], ["lte", "Less or equal"]);
+  if (col?.kind === "integer" || col?.kind === "number") ops.push(["gt", "Greater than"], ["gte", "Greater or equal"], ["lt", "Less than"], ["lte", "Less or equal"]);
   ops.push(["is_null", "Is null"], ["not_null", "Is not null"]);
   setOptions($<HTMLSelectElement>("filter-op"), ops.map(([value, label]) => ({value: value!, label: label!})));
-  $<HTMLInputElement>("filter-value").placeholder = col?.kind === "number" ? "e.g. 100" : col?.kind === "boolean" ? "true or false" : "Exact text";
+  $<HTMLInputElement>("filter-value").placeholder = col?.kind === "integer" ? "Whole integer, e.g. 100" : col?.kind === "number" ? "e.g. 100.5" : col?.kind === "boolean" ? "true or false" : "Exact text";
   updateValueVisibility();
 }
 function updateValueVisibility() {
@@ -191,10 +191,12 @@ function renderPlan(plan: Plan) {
   currentPlan = plan;
   const el = clear("join-plan");
   const report = node("div", "", "plan " + (plan.allowed ? "pass" : "block"));
-  report.append(node("strong", plan.allowed ? "Join checks passed" : "Join blocked"),
-    node("p", "Output upper bound: " + fmt(plan.max_output_rows) + " rows · " + plan.output_columns + " columns",
+  report.append(node("strong", plan.allowed ? "Join checks passed" : "Join blocked"));
+  if (plan.report && plan.max_output_rows !== null) {
+    report.append(node("p", "Output upper bound: " + fmt(plan.max_output_rows) + " rows · " + plan.output_columns + " columns",
       "help"), node("p", "Unmatched rows: " + fmt(plan.report.unmatched_left) + " left / " + fmt(plan.report.unmatched_right) + " right", "help"));
-  const notes = node("ul", "", "warnings"); for (const reason of [...plan.reasons, ...plan.report.warnings]) notes.append(node("li", reason));
+  } else report.append(node("p", "Match counts not checked because key types differ.", "help"));
+  const notes = node("ul", "", "warnings"); for (const reason of [...plan.reasons, ...(plan.report?.warnings || [])]) notes.append(node("li", reason));
   report.append(notes, node("small", "Inspection: " + plan.inspection_ms + " ms")); el.append(report);
   $("execute-join").toggleAttribute("disabled", busy || !plan.allowed);
 }
@@ -222,6 +224,7 @@ $("filter-form").addEventListener("submit",e=>{e.preventDefault();void run(async
   const text=$<HTMLInputElement>("filter-value").value, kind=active()?.columns.find(c=>c.name===column)?.kind;
   let value: string|number|boolean|null=text;
   if (operator==="is_null"||operator==="not_null") value=null;
+  else if (kind==="integer") { if (!/^[+-]?[0-9]{1,20}$/.test(text.trim())) throw Error("Enter a whole integer without a decimal point or exponent."); value=text.trim(); }
   else if (kind==="number") { if (!text.trim() || !Number.isFinite(Number(text))) throw Error("Enter a finite number."); value=Number(text); if (Number.isInteger(value) && !Number.isSafeInteger(value)) throw Error("Integer exceeds the browser safe numeric precision."); }
   else if(kind==="boolean"){ if(!["true","false"].includes(text.toLowerCase())) throw Error("Enter true or false."); value=text.toLowerCase()==="true"; }
   const d=await request<Dataset>("/api/filter",{dataset:selected,column,operator,value}); await refresh(d.id);message("Filter created a new dataset.");

@@ -50,12 +50,23 @@ try {
   assert($("audit").textContent.includes("Full current dataset audit"));
   // Exercise user-supplied strings as text nodes, not markup.
   const raw = new TextEncoder().encode("id\n1\n");
-  Object.defineProperty($("upload"), "files", {value: [{
+  Object.defineProperty($("upload"), "files", {configurable:true,value: [{
     name:"<img onerror=alert(1)>",size:raw.length,arrayBuffer:async()=>raw.buffer
   }]});
   $("upload").dispatchEvent(new win.Event("change",{bubbles:true}));
   await until(()=>$("title").textContent==="<img onerror=alert(1)>" && $("preview-limit").textContent==="Showing 1 of 1" && !$("filter-tab").disabled,"import as text");
   assert.equal(win.document.querySelectorAll("img").length,0);
+  const wide = new TextEncoder().encode("invoice,line\n9007199254740990,1\n9007199254740991,2\n9007199254740992,3\n9007199254740993,4\n");
+  Object.defineProperty($("upload"), "files", {configurable:true,value: [{name:"wide.csv",size:wide.length,arrayBuffer:async()=>wide.buffer}]});
+  $("upload").dispatchEvent(new win.Event("change",{bubbles:true}));
+  await until(()=>$("title").textContent==="wide.csv" && $("preview-limit").textContent==="Showing 4 of 4" && !$("filter-tab").disabled,"wide integer import");
+  change("filter-column","invoice"); change("filter-op","eq");
+  $("filter-value").value="9007199254740990.9"; submit("filter-form");
+  await until(()=>$("notice").textContent.includes("Enter a whole integer") && !$("filter-tab").disabled,"reject fractional integer literal");
+  assert.equal($("title").textContent,"wide.csv");
+  $("filter-value").value="9007199254740993"; submit("filter-form");
+  await until(()=>$("preview-limit").textContent==="Showing 1 of 1" && $("title").textContent.includes("wide.csv · filter") && !$("filter-tab").disabled,"exact wide integer filter");
+  assert.deepEqual([...win.document.querySelectorAll("#table tbody tr td")].map(td=>td.textContent),["1","9007199254740993","4"]);
   console.log("DOM/API integration smoke passed: synthetic import, blocked join, checked join, filter, row counts, lineage and audit.");
 } finally {
   dom?.window.close();

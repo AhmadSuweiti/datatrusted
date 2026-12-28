@@ -56,13 +56,19 @@ server with Ctrl+C. The app is not deployed publicly.
   and pandas `merge(validate=...)` enforces the declared relationship. Only
   inner and left joins are supported. This intentionally blocks unsafe/large
   joins rather than pretending to support arbitrary SQL.
-- Filters support typed numeric comparisons, boolean/text equality and
+- Filters distinguish exact signed-integer and approximate floating-point comparisons, boolean/text equality and
   inequality, and explicit null/not-null operators. No eval, shell, raw SQL,
   arbitrary file path or user-defined formula interpreter is exposed. Missing
-  values are excluded from ordinary comparisons.
+  values are excluded from ordinary comparisons. Integer filters accept whole decimal
+  literals, transport them as strings and compare exact integers within the column
+  range. Mixed integer/float join keys and different numeric storage types are
+  blocked before match counts; users must normalize the key types first.
 - Standard CSV parser inference applies; inspect dtypes and key semantics
   before joining. Zero-prefixed digit identifiers are preserved as text;
-  empty fields are missing but literal "NA" stays text. Duplicate raw headers,
+  empty fields are missing but literal "NA" stays text. Signed 64-bit integer
+  literals remain exact even with empty fields. Out-of-range integers and
+  mixed numeric columns containing wide integers remain text rather than
+  silently rounding. Floating-point columns are approximate. Duplicate raw headers,
   irregular row widths and malformed quoting are rejected. CSV is the only
   import format in this preview.
 - `audit()` yields a heuristic score, and the basic `check_input()` validates
@@ -97,13 +103,11 @@ The separate Studio preview CI workflow runs the Python tests, TypeScript build 
 DOM smoke on relevant changes; it does not require a visual browser. The DOM
 smoke test runs the compiled app against the real localhost Python
 server through jsdom. Set `STUDIO_PYTHON` to select its Python executable or
-`STUDIO_TEST_PORT` to use a different test port. Real-browser smoke uses installed Chrome in the Studio CI workflow at both
-desktop and narrow viewport sizes, without a separate browser download. For
-a local check with Chrome installed, install `playwright==1.66.1` separately
-and run `python tests/browser_smoke.py python chrome` (or pass an explicit
-Chromium executable instead of `chrome`). CI captures fictional empty-state
-and checked-join screenshots as artifacts. This is a Linux headless test,
-not a verified Windows/macOS installation.
+`STUDIO_TEST_PORT` to use a different test port. Optional visual/browser smoke
+is `python tests/browser_smoke.py <python-with-datatrusted> <chromium-path>`
+with Playwright installed separately. It was attempted but could not launch a
+browser in this testing environment (system launcher had no Chromium binary,
+and the Playwright download endpoint returned HTTP 403).
 
 A local synthetic run (Linux x86-64, Python 3.12.16, pandas 3.1.2) used 100,000
 four-column facts and a 10,000-row two-column dimension. All input/output

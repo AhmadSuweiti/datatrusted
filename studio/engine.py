@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from time import perf_counter
 from uuid import uuid4
 
+import numpy as np
 import pandas as pd
-from pandas.api.types import is_bool_dtype, is_numeric_dtype
+from pandas.api.types import is_bool_dtype, is_integer_dtype, is_numeric_dtype
 
 from datatrusted import audit, check_input, check_join
 
@@ -56,6 +57,8 @@ class Dataset:
 def column_kind(series):
     if is_bool_dtype(series.dtype):
         return "boolean"
+    if is_integer_dtype(series.dtype):
+        return "integer"
     if is_numeric_dtype(series.dtype):
         return "number"
     return "text"
@@ -82,6 +85,9 @@ def read_csv(content):
         check_size(0, len(header))
         rows = 0
         text_columns = set()
+        integer_columns = set(header)
+        wide_columns = set()
+        outside_signed = set()
         for record in reader:
             if len(record) != len(header):
                 raise StudioError("CSV contains a row with a different number of fields.")
@@ -90,14 +96,36 @@ def read_csv(content):
             # Preserve zero-prefixed identifiers rather than silently interpreting
             # "001" as integer 1 during CSV inference.
             text_columns.update(header[i] for i, value in enumerate(record)
-                                if re.fullmatch(r"[+-]?0[0-9]+", value))
+                                if re.fullmatch(r"[+-]?0[0-9]+", value.strip()))
+            for i, value in enumerate(record):
+                if not value:
+                    continue
+                column = header[i]
+                if re.fullmatch(r"[+-]?[0-9]+", value.strip()):
+                    number = int(value)
+                    if abs(number) > 2**53 - 1:
+                        wide_columns.add(column)
+                    if not -(2**63) <= number < 2**63:
+                        outside_signed.add(column)
+                else:
+                    integer_columns.discard(column)
             rows += 1
             check_size(rows, len(header))
+        # Preserve large integer literals even when a blank or mixed value
+        # would otherwise cause pandas to infer a lossy floating-point column.
+        text_columns.update(outside_signed | (wide_columns - integer_columns))
+        exact_columns = integer_columns - text_columns
         frame = pd.read_csv(
             io.StringIO(content), sep=",", header=0, skip_blank_lines=False,
             keep_default_na=False, na_values=[""],
-            dtype={column: "string" for column in text_columns},
+            dtype={column: "string" for column in text_columns | exact_columns},
         )
+        for column in exact_columns:
+            if frame[column].notna().any():
+                frame[column] = pd.array(
+                    [int(value) if pd.notna(value) else pd.NA for value in frame[column]],
+                    dtype="Int64",
+                )
     except (csv.Error, pd.errors.ParserError, pd.errors.EmptyDataError, OverflowError):
         raise StudioError("CSV could not be parsed. Use a standard comma-separated UTF-8 file.") from None
     if list(frame.columns) != header or len(frame) != rows:
@@ -222,10 +250,20 @@ C-04,business,Saudi Arabia
             mask = series.isna() if operator == "is_null" else series.notna()
         else:
             kind = column_kind(series)
-            operators = ("eq", "ne", "gt", "gte", "lt", "lte") if kind == "number" else ("eq", "ne")
+            operators = ("eq", "ne", "gt", "gte", "lt", "lte") if kind in ("integer", "number") else ("eq", "ne")
             if operator not in operators:
                 raise StudioError("Choose an operator appropriate to the column type.")
-            if kind == "number":
+            if kind == "integer":
+                if isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]{1,20}", value):
+                    value = int(value)
+                if type(value) is not int:
+                    raise StudioError("Enter a whole integer without a decimal point or exponent.")
+                # Reject outside the column's exact range instead of invoking
+                # a float or unsigned coercion during comparison.
+                bounds = np.iinfo(getattr(series.dtype, "numpy_dtype", series.dtype))
+                if not bounds.min <= value <= bounds.max:
+                    raise StudioError("Integer is outside the column's supported range.")
+            elif kind == "number":
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                     raise StudioError("Enter a finite numeric value.")
             elif kind == "boolean":
@@ -254,8 +292,20 @@ C-04,business,Saudi Arabia
         if plan_key in self._plans:
             return self._plans[plan_key]
         t0 = perf_counter()
-        report = check_join(left.frame, right.frame, on=keys).to_dict()
         reasons = []
+        for key in keys:
+            a, b = left.frame[key], right.frame[key]
+            if (column_kind(a) != column_kind(b)
+                    or (column_kind(a) in ("integer", "number")
+                        and getattr(a.dtype, "numpy_dtype", a.dtype) != getattr(b.dtype, "numpy_dtype", b.dtype))):
+                reasons.append(f"Join key {key} has incompatible column types. Use matching exact types.")
+        # A mixed numeric join may coerce distinct wide integers to the same
+        # float. Do not compute or present match counts for a blocked key.
+        if reasons:
+            return {"allowed": False, "reasons": reasons, "report": None,
+                    "max_output_rows": None, "output_columns": None,
+                    "inspection_ms": round((perf_counter() - t0) * 1000, 2)}
+        report = check_join(left.frame, right.frame, on=keys).to_dict()
         if left.frame[keys].isna().any().any() or right.frame[keys].isna().any().any():
             reasons.append("Null join keys are blocked; remove or resolve them first.")
         if report["is_many_to_many"]:
@@ -280,9 +330,6 @@ C-04,business,Saudi Arabia
         renamed.extend(f"{c}_right" if c in overlap else c for c in right.frame.columns if c not in keys)
         if len(renamed) != len(set(renamed)):
             reasons.append("Output column name collision. Rename source columns before joining.")
-        for key in keys:
-            if column_kind(left.frame[key]) != column_kind(right.frame[key]):
-                reasons.append(f"Join key {key} has incompatible column types.")
         plan = {"allowed": not reasons, "reasons": reasons, "report": report,
                 "max_output_rows": upper, "output_columns": columns,
                 "inspection_ms": round((perf_counter() - t0) * 1000, 2)}
@@ -299,7 +346,17 @@ C-04,business,Saudi Arabia
         left, right = self.get(left_id), self.get(right_id)
         start = perf_counter()
         try:
-            output = left.frame.merge(right.frame, on=keys, how=how, validate=cardinality,
+            # A left join introducing missing right payloads must not coerce
+            # their integer values to floating point.
+            right_frame = right.frame
+            if how == "left":
+                nullable_types = {
+                    c: f"{'U' if right_frame[c].dtype.kind == 'u' else ''}Int{right_frame[c].dtype.itemsize * 8}"
+                    for c in right_frame.columns if c not in keys and is_integer_dtype(right_frame[c].dtype)
+                }
+                if nullable_types:
+                    right_frame = right_frame.astype(nullable_types)
+            output = left.frame.merge(right_frame, on=keys, how=how, validate=cardinality,
                                       suffixes=("_left", "_right"), sort=False)
         except (ValueError, TypeError, pd.errors.MergeError):
             raise StudioError("Join could not run: check key types and relationship.", report=plan) from None
