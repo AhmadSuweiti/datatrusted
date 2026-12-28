@@ -1,0 +1,57 @@
+name: Studio preview
+on:
+  pull_request:
+    paths:
+      - 'studio/**'
+      - 'datatrusted/**'
+      - 'pyproject.toml'
+      - '.github/workflows/studio.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'studio/**'
+      - 'datatrusted/**'
+      - 'pyproject.toml'
+      - '.github/workflows/studio.yml'
+permissions:
+  contents: read
+jobs:
+  local-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install and verify Python engine
+        run: |
+          python -m pip install . pytest 'pandas==3.1.2'
+          python -m pip check
+      - name: Build TypeScript UI and run local integration tests
+        working-directory: studio
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm run typecheck
+          python -m pytest tests/test_studio.py
+          npm run test:ui
+      - name: Test with installed Chrome
+        working-directory: studio
+        run: |
+          google-chrome --version
+          python -m pip install 'playwright==1.66.1'
+          mkdir -p browser-artifacts
+          python tests/browser_smoke.py python chrome 18765 browser-artifacts/desktop.png 1440 1080
+          python tests/browser_smoke.py python chrome 18766 browser-artifacts/narrow.png 390 844
+      - name: Save synthetic browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-browser-previews
+          path: studio/browser-artifacts/*.png
+          if-no-files-found: ignore
+          retention-days: 7

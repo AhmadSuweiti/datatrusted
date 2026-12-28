@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Datatrusted Studio</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-icon">dt.</span><span>datatrusted <strong>studio</strong></span><span class="prototype">PREVIEW</span></div>
+  <div class="local"><span class="dot"></span> Local workspace</div>
+</header>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="eyebrow">WORKSPACE</div>
+    <h2>Data preparation</h2>
+    <p>Understand your data before it reaches a model.</p>
+    <div class="actions"><button id="upload-button" class="button primary" type="button">＋ Import CSV</button><input id="upload" type="file" accept=".csv,text/csv" hidden>
+      <button id="demo" class="button secondary">Load demo</button></div>
+    <div class="section-label"><span>DATASETS</span><span id="count">0</span></div>
+    <nav id="datasets" class="datasets" aria-label="Datasets"></nav>
+    <div class="sidebar-footer"><button id="reset" class="button quiet">Clear workspace</button>
+      <p>In-memory data · No external service<br>Preview limited to 40 rows.</p></div>
+  </aside>
+  <main>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section class="hero">
+      <div class="eyebrow">DATA TRUST WORKBENCH</div>
+      <h1 id="title">Your data, in focus.</h1>
+      <p id="subtitle">Load a synthetic demo or import a CSV to start building a traceable workflow.</p>
+    </section>
+    <div id="empty" class="empty"><div class="empty-glyph">▥</div><h2>Ready when you are</h2><p>Use the fictional orders and customers demo to try a checked join. Every transformation creates a new dataset; originals stay intact.</p><button id="empty-demo" class="button primary">Explore demo</button></div>
+    <div id="workbench" hidden>
+      <div id="metrics" class="metrics"></div>
+      <div class="columns">
+        <section class="card preview-card"><div class="card-title"><div><div class="eyebrow">DATASET</div><h2>Preview</h2></div><span id="preview-limit" class="badge">First 40 rows</span></div>
+          <div id="table" class="table-wrap"></div>
+        </section>
+        <section class="card audit-card"><div class="eyebrow">DATATRUSTED AUDIT</div><h2>Data quality</h2><div id="audit"></div></section>
+      </div>
+      <div class="columns lower">
+        <section class="card"><div class="eyebrow">TRANSFORM</div><h2>Recipe builder</h2>
+          <div class="tabs" role="tablist"><button id="filter-tab" class="active" role="tab" aria-selected="true">Filter rows</button><button id="join-tab" role="tab" aria-selected="false">Join datasets</button></div>
+          <form id="filter-form"><label>Column<select id="filter-column"></select></label><label>Operator<select id="filter-op"></select></label><label id="filter-value-label">Value<input id="filter-value" type="text" placeholder="Enter typed value"></label><button class="button primary" type="submit">Apply filter</button><p class="help">Missing values are excluded from comparisons. Use is null to select them.</p></form>
+          <form id="join-form" hidden><label>Right dataset<select id="join-right"></select></label><label>Shared join keys<select id="join-keys" multiple size="3"></select></label><div class="form-row"><label>Join type<select id="join-how"><option value="left">Left</option><option value="inner">Inner</option></select></label><label>Expected relationship<select id="join-cardinality"><option value="many_to_one">Many → one</option><option value="one_to_one">One → one</option><option value="one_to_many">One → many</option></select></label></div><div class="form-row"><button id="inspect" class="button secondary" type="button">Check join</button><button id="execute-join" class="button primary" type="submit" disabled>Run checked join</button></div><div id="join-plan"></div><p class="help">Many-to-many and null-key joins are blocked. The engine enforces the selected relationship.</p></form>
+        </section>
+        <section class="card"><div class="eyebrow">LINEAGE</div><h2>Transformation trail</h2><div id="lineage"></div><div id="comparison"></div></section>
+      </div>
+    </div>
+    <footer>Studio preview · Dataset auditing is heuristic, not a publication or model-readiness guarantee.</footer>
+  </main>
+</div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
