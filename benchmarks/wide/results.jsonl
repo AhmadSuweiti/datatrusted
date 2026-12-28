@@ -1,0 +1,14 @@
+{"kind": "logical_projection", "rows": 100000000, "columns": 1000, "seconds": [1.60334, 1.62481, 1.52731], "result": [50003835, 375038597], "verified": true}
+{"kind": "physical_chunk", "rows": 100000, "bytes": 53753716, "elapsed_s": 4.254}
+{"kind": "physical_chunk", "rows": 200000, "bytes": 53745555, "elapsed_s": 8.395}
+{"kind": "physical_chunk", "rows": 300000, "bytes": 53745170, "elapsed_s": 12.653}
+{"kind": "physical_chunk", "rows": 400000, "bytes": 53744998, "elapsed_s": 16.196}
+{"kind": "physical_chunk", "rows": 500000, "bytes": 53746201, "elapsed_s": 19.815}
+{"kind": "physical_chunk", "rows": 600000, "bytes": 53746757, "elapsed_s": 23.266}
+{"kind": "physical_chunk", "rows": 700000, "bytes": 53745184, "elapsed_s": 26.86}
+{"kind": "physical_chunk", "rows": 800000, "bytes": 53743501, "elapsed_s": 30.121}
+{"kind": "physical_chunk", "rows": 900000, "bytes": 53748104, "elapsed_s": 33.482}
+{"kind": "physical_chunk", "rows": 1000000, "bytes": 53744929, "elapsed_s": 38.0}
+{"kind": "physical_shape", "rows": 1000000, "columns": 1000, "bytes": 537464115, "generation_seconds": 38.001, "verified": true}
+{"kind": "physical_projection", "seconds": [0.1506, 0.12963, 0.11829], "result": [500646, 3751035], "verified": true}
+{"kind": "physical_all_column_scan", "columns": 1000, "rows": 1000000, "seconds": 2.61767, "verification_seconds": 15.40801, "sha256": "a21381c396ff62534512c0c6b832d9e3d9f350ff83cf69f17325af42722a65df", "sum_of_all_column_sums": 507492052943, "verified": true, "peak_process_rss_mib": 746.8}

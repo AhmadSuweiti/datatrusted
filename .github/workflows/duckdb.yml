@@ -1,0 +1,41 @@
+name: DuckDB execution preview
+on:
+  pull_request:
+    paths:
+      - 'studio/duckdb_engine.py'
+      - 'studio/tests/test_duckdb_engine.py'
+      - 'studio/benchmark*duckdb.py'
+      - 'studio/benchmark_wide_adapter.py'
+      - 'benchmarks/**'
+      - '.github/workflows/duckdb.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'studio/duckdb_engine.py'
+      - 'studio/tests/test_duckdb_engine.py'
+      - 'studio/benchmark*duckdb.py'
+      - 'studio/benchmark_wide_adapter.py'
+      - 'benchmarks/**'
+      - '.github/workflows/duckdb.yml'
+permissions:
+  contents: read
+jobs:
+  execution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated engine test dependencies
+        run: python -m pip install 'duckdb==2.0.1' 'pandas==3.1.2' pytest
+      - name: Engine correctness and bounded benchmark
+        run: |
+          python -m pytest studio/tests/test_duckdb_engine.py
+          python studio/benchmark_duckdb.py --data-dir "${RUNNER_TEMP}/dt-narrow" --rows 100000
+      - name: Wide projection, exact aggregate and partition smoke
+        run: |
+          python benchmarks/wide/wide_bench.py --data-dir "${RUNNER_TEMP}/dt-wide" --physical-rows 1000 --logical-rows 1000
+          python benchmarks/wide/wide_join.py --data-dir "${RUNNER_TEMP}/dt-wide" --physical-rows 1000 --logical-rows 1000
+          python studio/benchmark_wide_adapter.py --data-dir "${RUNNER_TEMP}/dt-wide" --dimension-dir "${RUNNER_TEMP}/dt-dim" --rows 1000
