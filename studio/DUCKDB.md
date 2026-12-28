@@ -134,3 +134,78 @@ case checked a one-to-one join. Reproducible results:
 
 Timing is workload-specific. Projected keys and measures, low cardinality,
 local compressed Parquet and small grouped outputs are favorable.
+
+### Reusable projected join recipe (version 1)
+
+A wide table need not send every column into a join. The local
+`ParquetEngine.project(id, columns)` keeps an explicit ordered list of
+columns; it is lazy and leaves the input unchanged. The reusable
+`JoinRecipe` binds separately to existing local dataset handles and runs
+projection → checked join → exact integer aggregate. It keeps every join
+key, rejects payload column collisions, validates the requested sum/group
+fields and returns the actual key preflight report. If the recipe fails,
+only handles created during that run are discarded; inputs remain.
+For example, the [saved JSON recipe](recipes/wide_join.json) includes just
+`id, amount` from one 1,000-column table and `id, region` from another.
+
+```python
+import json
+from pathlib import Path
+from duckdb_engine import ParquetEngine
+from join_recipe import JoinRecipe
+
+recipe = JoinRecipe.from_dict(json.loads(Path("recipes/wide_join.json").read_text()))
+with ParquetEngine(threads=2, memory_mb=512, temp_mb=1024) as engine:
+    left = engine.register_files(["left-000.parquet", "left-001.parquet"])
+    right = engine.register_files(["right-000.parquet", "right-001.parquet"])
+    result = recipe.run(engine, left.id, right.id)
+    print(result["join_check"])
+    print(result["result"]["rows"])
+```
+
+Run from `studio/`. Recipe JSON contains only versioned structured choices,
+not SQL, file paths, credentials, data bindings, or a source readiness proof.
+The version is a schema version, not an immutable dataset version. A result
+is a checked lazy handle and a bounded group result, not a durable materialized
+output. This first recipe only handles a projected inner/left join and
+bounded count/sum; general DAGs, automatic repartitioning, formula recipes,
+browser execution, scheduling and cancellation are future work.
+The independently partitioned generated-range scale benchmark is described in
+[`benchmarks/partitioned`](../benchmarks/partitioned/README.md).
+
+### Bounded execution across pre-partitioned input pairs
+
+For very large data, an optional `run_partitioned` helper accepts the same
+saved join recipe and **caller-supplied contiguous, non-overlapping integer
+key intervals** with explicit left/right file rosters and expected row counts.
+For example, with two already partitioned physical inputs:
+
+```python
+from partitioned_join import RangePartition, run_partitioned
+
+parts = [
+    RangePartition(0, 100_000, ["left-0.parquet"], ["right-0.parquet"], 100_000, 100_000),
+    RangePartition(100_000, 200_000, ["left-1.parquet"], ["right-1.parquet"], 100_000, 100_000),
+]
+result = run_partitioned(recipe, parts, start=0, stop=200_000, threads=2, memory_mb=512)
+print(result["join_check"])
+print(result["result"]["rows"])
+```
+
+Single exact integer join key; every row's key must be non-null and within
+its interval (verified from min/max plus complete counts), with identical
+schemas across partitions. A roster gap, overlap, repeated file, wrong
+declared row count, changed source, incompatible schema, or bad join blocks
+the run. Independent key preflight applies per partition; disjoint
+integer ranges prevent cross-partition matches. The runner combines the
+exact group counts and sums, respects the global output/group cap, and
+does not publish partial results or retain large intermediate handles.
+Null aggregate inputs follow the same SQL SUM semantics. It returns an
+aggregate result rather than a materialized joined dataset. Up to 1,000
+explicit pairs, 4,096 files and configured total input/output row limit
+at most 1B rows. The range manifest and expected counts are caller
+assertions, not proof that no source partition was omitted externally;
+file metadata checks are not authentication or a concurrent-writer snapshot.
+Automatic range discovery, repartitioning, durable results, and a UI
+are not implemented. This is the actual adapter, separate from the
+generated-range 900M logical benchmark.

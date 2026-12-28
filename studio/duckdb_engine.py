@@ -229,6 +229,15 @@ class ParquetEngine:
             raise EngineError("Unknown column.")
         return tuple((n, schema[n]) for n in names)
 
+    def project(self, ident, columns):
+        """Keep an explicit ordered column subset without scanning all columns."""
+        d = self._get(ident)
+        self._room(d._depth+1)
+        selected = self._columns(d, columns)
+        query = f"SELECT {', '.join(_ident(n) for n,_ in selected)} FROM ({d._query}) q"
+        return self._add(d.name[:140] + " · projection", selected, d.rows, (d.id,),
+                         "Column projection", query, d._parameters, d._sources, d._depth+1)
+
     def filter(self, ident, column, operator, value=None):
         """Exact integer/text/bool predicates and null filters; no numeric coercion."""
         d = self._get(ident)
@@ -321,6 +330,11 @@ class ParquetEngine:
                 "many_to_many_keys": many, "output_columns": len(columns)}
 
     def join(self, left_id, right_id, keys, how, cardinality):
+        result, _ = self.join_with_report(left_id,right_id,keys,how,cardinality)
+        return result
+
+    def join_with_report(self, left_id, right_id, keys, how, cardinality):
+        """Return the checked lazy handle and the exact preflight evidence."""
         left,right,columns,sources = self._join_spec(left_id,right_id,keys,how,cardinality)
         report = self.inspect_join(left_id,right_id,keys,how,cardinality)
         if not report["allowed"]:
@@ -331,9 +345,10 @@ class ParquetEngine:
                         for n,_ in right.columns if n not in keys]
         on = " AND ".join(f"l.{_ident(n)} = r.{_ident(n)}" for n in keys)
         query = f"SELECT {', '.join(expressions)} FROM ({left._query}) l {how.upper()} JOIN ({right._query}) r ON {on}"
-        return self._add(left.name[:65]+" + "+right.name[:65], columns, report["rows"],
-                         (left.id,right.id), "Checked lazy join", query,
-                         left._parameters+right._parameters, sources, max(left._depth,right._depth)+1)
+        result = self._add(left.name[:65]+" + "+right.name[:65], columns, report["rows"],
+                           (left.id,right.id), "Checked lazy join", query,
+                           left._parameters+right._parameters, sources, max(left._depth,right._depth)+1)
+        return result, report
 
     def preview(self, ident, columns, *, limit=40):
         """An unordered preview, projection required, text truncated to 200 characters."""

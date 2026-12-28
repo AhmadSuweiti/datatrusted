@@ -3,6 +3,13 @@ on:
   pull_request:
     paths:
       - 'studio/duckdb_engine.py'
+      - 'studio/join_recipe.py'
+      - 'studio/partitioned_join.py'
+      - 'studio/tests/test_partitioned_join.py'
+      - 'studio/benchmark_partitioned_recipe.py'
+      - 'studio/recipes/**'
+      - 'studio/tests/test_join_recipe.py'
+      - 'studio/benchmark_join_recipe.py'
       - 'studio/tests/test_duckdb_engine.py'
       - 'studio/benchmark*duckdb.py'
       - 'studio/benchmark_wide_adapter.py'
@@ -12,6 +19,13 @@ on:
     branches: [main]
     paths:
       - 'studio/duckdb_engine.py'
+      - 'studio/join_recipe.py'
+      - 'studio/partitioned_join.py'
+      - 'studio/tests/test_partitioned_join.py'
+      - 'studio/benchmark_partitioned_recipe.py'
+      - 'studio/recipes/**'
+      - 'studio/tests/test_join_recipe.py'
+      - 'studio/benchmark_join_recipe.py'
       - 'studio/tests/test_duckdb_engine.py'
       - 'studio/benchmark*duckdb.py'
       - 'studio/benchmark_wide_adapter.py'
@@ -32,10 +46,15 @@ jobs:
         run: python -m pip install 'duckdb==2.0.1' 'pandas==3.1.2' pytest
       - name: Engine correctness and bounded benchmark
         run: |
-          python -m pytest studio/tests/test_duckdb_engine.py
+          python -m pytest studio/tests/test_duckdb_engine.py studio/tests/test_join_recipe.py studio/tests/test_partitioned_join.py
           python studio/benchmark_duckdb.py --data-dir "${RUNNER_TEMP}/dt-narrow" --rows 100000
       - name: Wide projection, exact aggregate and partition smoke
         run: |
           python benchmarks/wide/wide_bench.py --data-dir "${RUNNER_TEMP}/dt-wide" --physical-rows 1000 --logical-rows 1000
           python benchmarks/wide/wide_join.py --data-dir "${RUNNER_TEMP}/dt-wide" --physical-rows 1000 --logical-rows 1000
           python studio/benchmark_wide_adapter.py --data-dir "${RUNNER_TEMP}/dt-wide" --dimension-dir "${RUNNER_TEMP}/dt-dim" --rows 1000
+      - name: Two-sided wide join recipe smoke
+        run: |
+          python benchmarks/partitioned/two_wide_join.py --rows 10000 --batch 3000 --spill-parent "${RUNNER_TEMP}"
+          python studio/benchmark_join_recipe.py --data-dir "${RUNNER_TEMP}/dt-two-wide" --rows 1000
+          python studio/benchmark_partitioned_recipe.py --data-dir "${RUNNER_TEMP}/dt-two-wide" --rows 1000
