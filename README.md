@@ -159,6 +159,45 @@ other tools, attest to source authenticity, or provide authorization; enforce
 those controls separately. If using a last-good snapshot, label its age and
 scope rather than silently presenting it as current.
 
+### Optional: suggest what to inspect when a data check fails
+
+The development checkout includes a small optional local `DecisionModel`
+(not in PyPI v0.2.0). It compares issue codes with hand-labeled examples
+using Jaccard similarity; it is not a generative model, a probability estimate,
+or a validated production classifier.
+
+```python
+from datatrusted import DecisionModel
+
+# Define contract, batch, receipts and run_id as in the data contract example below.
+result = contract.check(batch, receipts=receipts, run_id=run_id)
+recommendation = DecisionModel().recommend(result, retries_remaining=1)
+print(recommendation.to_dict())  # Local diagnostic only
+```
+
+It accepts an `InputCheck`, `SourceCheck`, or `ContractCheck`. Recommendations
+are separate from the deterministic gate. A passing check needs no action;
+failed or unfamiliar patterns may require schema inspection or data review.
+Retry suggestions require a caller-provided retry budget and coverage-only
+issues. For `source_fetch_failed`, also pass `transient_fetch_failure=True`
+only if the trusted loader has established that the failures are retryable.
+Never enable retry just because a table is missing a source. The model cannot
+execute a retry or publish a snapshot, and a recommendation never overrides
+a rejected gate. The issue codes are intended for local diagnostics; review
+the fields before sharing any recommendation.
+
+Supply confirmed team-specific examples instead of the hand-labeled starter
+examples when appropriate:
+
+```python
+from datatrusted import DecisionExample, DecisionModel
+
+model = DecisionModel([
+    DecisionExample(("missing_expected_values",), "review_data"),
+    DecisionExample(("missing_column",), "inspect_schema"),
+])
+```
+
 ## Why datatrusted?
 
 Most data quality bugs surface late — after a model is in production, or after an analysis has been shared. The root causes are almost always things that could have been caught early:
@@ -191,6 +230,8 @@ Most data quality bugs surface late — after a model is in production, or after
 | **Agent input gate** (`check_input`) | Pass/fail against configured required columns, row count, expected values, and validation rules; also rejects ambiguous headers |
 | **Source receipt checks** (`check_sources`) | Distinguishes successful empty responses from failed fetches; detects missing, duplicate or stale receipts and row-count mismatches |
 | **AI agent integration** | Tested optional OpenAI Agents SDK example refuses reporting-tool calls when the refresh fails validation |
+| **Reusable data contracts** (development checkout) | Immutable source roster and table policy for repeated refreshes |
+| **Advisory decision model** (development checkout) | Local example-based triage of validation failures; never overrides a gate |
 
 ---
 

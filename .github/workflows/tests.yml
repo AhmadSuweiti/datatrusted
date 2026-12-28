@@ -39,7 +39,7 @@ jobs:
           py="$test_dir/venv/bin/python"
           "$py" -I -m pip install "$wheel_dir"/*.whl pytest "$PANDAS_SPEC" "$NUMPY_SPEC"
           "$py" -I -m pip check
-          cp -r tests pyproject.toml examples/source_receipts.py examples/airtable_scope.py examples/reusable_contract.py "$test_dir/"
+          cp -r tests pyproject.toml examples/source_receipts.py examples/airtable_scope.py examples/reusable_contract.py examples/agent_input_gate.py "$test_dir/"
           cd "$test_dir"
           "$py" -I - <<'PY'
           import sys
@@ -68,6 +68,17 @@ jobs:
           PY
           "$py" -I airtable_scope.py
           "$py" -I reusable_contract.py
+          "$py" -I agent_input_gate.py > agent-verdicts.jsonl
+          "$py" -I - <<'PY'
+          import json
+          from pathlib import Path
+
+          rows = [json.loads(line) for line in Path("agent-verdicts.jsonl").read_text().splitlines()]
+          assert [(row["passed"], row["next_step"]["action"]) for row in rows] == [
+              (True, "no_action"), (False, "retry_source"), (True, "no_action"),
+          ], rows
+          assert rows[1]["retained_rows"] == rows[0]["retained_rows"]
+          PY
   openai-agents-example:
     runs-on: ubuntu-24.04
     steps:
