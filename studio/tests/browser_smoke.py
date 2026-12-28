@@ -1,4 +1,4 @@
-"""Optional real-browser smoke test; requires Playwright + installed Chromium."""
+"""Real-browser smoke test using Playwright and installed Chrome or Chromium."""
 import subprocess
 import sys
 import time
@@ -14,6 +14,9 @@ def main():
     executable = sys.argv[1]
     chromium = sys.argv[2]
     port = int(sys.argv[3]) if len(sys.argv) > 3 else 18765
+    screenshot = Path(sys.argv[4]) if len(sys.argv) > 4 else None
+    width = int(sys.argv[5]) if len(sys.argv) > 5 else 1440
+    height = int(sys.argv[6]) if len(sys.argv) > 6 else 1080
     base = f"http://127.0.0.1:{port}"
     process = subprocess.Popen([executable, str(STUDIO / "server.py"), "--port", str(port)], cwd=STUDIO)
     try:
@@ -29,12 +32,16 @@ def main():
         else:
             raise RuntimeError("Studio did not start")
         with sync_playwright() as p:
-            browser = p.chromium.launch(executable_path=chromium, headless=True, args=["--no-sandbox"])
-            page = browser.new_page(viewport={"width": 1440, "height": 1080})
+            browser = p.chromium.launch(channel="chrome", headless=True) if chromium == "chrome" else p.chromium.launch(executable_path=chromium, headless=True)
+            print(f"Browser {browser.version}; viewport {width}x{height}", flush=True)
+            page = browser.new_page(viewport={"width": width, "height": height})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(base)
             expect(page.get_by_role("heading", name="Your data, in focus.")).to_be_visible()
+            if screenshot:
+                page.screenshot(path=screenshot.with_name(screenshot.stem + "-empty.png"), full_page=True)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Empty workspace overflows viewport"
             page.get_by_role("button", name="Explore demo").click()
             expect(page.locator("#preview-limit")).to_have_text("Showing 8 of 8")
             page.locator("#join-tab").click()
@@ -49,8 +56,9 @@ def main():
             expect(page.locator("#title")).to_have_text("Orders + Customers")
             expect(page.locator("#preview-limit")).to_have_text("Showing 8 of 8")
             expect(page.locator("#comparison")).to_contain_text("8 → 8 rows")
-            if len(sys.argv) > 4:
-                page.screenshot(path=sys.argv[4], full_page=True)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Checked join overflows viewport"
+            if screenshot:
+                page.screenshot(path=screenshot, full_page=True)
             page.locator("#filter-tab").click()
             page.locator("#filter-column").select_option("amount")
             page.locator("#filter-op").select_option("gt")
