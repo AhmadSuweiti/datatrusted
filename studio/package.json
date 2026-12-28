@@ -1,0 +1,15 @@
+{
+  "name": "datatrusted-studio",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Optional local data preparation UI for Datatrusted",
+  "scripts": {
+    "build": "tsc && node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:ui": "node tests/ui_smoke.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,63 @@
+/** DOM integration smoke with the actual local Python HTTP server, not a browser rendering test. */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { JSDOM } from "jsdom";
+
+const port = Number(process.env.STUDIO_TEST_PORT || 18767);
+const base = "http://127.0.0.1:" + port;
+const server = spawn(process.env.STUDIO_PYTHON || "python", ["server.py", "--port", String(port)], {stdio: "inherit"});
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(predicate, label) {
+  for (let i=0;i<200;i++) { if (await predicate()) return; await sleep(25); }
+  throw new Error("Timeout: " + label);
+}
+let dom;
+try {
+  await until(async()=>{ try { return (await fetch(base+"/api/state")).ok; } catch { return false; }}, "server start");
+  const html = await (await fetch(base)).text();
+  assert(html.includes("Datatrusted Studio"));
+  dom = new JSDOM(html, {url:base, runScripts:"outside-only"});
+  const win = dom.window;
+  win.fetch = (path, options) => fetch(new URL(path, base), options);
+  win.confirm = () => true;
+  win.TextDecoder = TextDecoder;
+  win.eval(await readFile("dist/app.js","utf8"));
+  const $ = id => win.document.getElementById(id);
+  const change = (id, value) => {$ (id).value = value; $(id).dispatchEvent(new win.Event("change",{bubbles:true}));};
+  const submit = id => $(id).dispatchEvent(new win.Event("submit",{bubbles:true,cancelable:true}));
+  await until(()=>!$("empty-demo").disabled, "initial load");
+  $("empty-demo").click();
+  await until(()=>$("preview-limit").textContent==="Showing 8 of 8" && !$("join-tab").disabled,"demo preview");
+  $("join-tab").click();
+  const risky = [...$("join-right").options].find(o=>o.textContent==="Customers (duplicate key)");
+  change("join-right", risky.value);
+  $("inspect").click();
+  await until(()=>$("join-plan").textContent.includes("Join blocked") && !$("inspect").disabled,"blocked plan");
+  assert($("execute-join").disabled);
+  const good = [...$("join-right").options].find(o=>o.textContent==="Customers");
+  change("join-right",good.value);
+  $("inspect").click();
+  await until(()=>$("join-plan").textContent.includes("Join checks passed") && !$("execute-join").disabled,"safe plan");
+  submit("join-form");
+  await until(()=>$("title").textContent==="Orders + Customers" && !$("filter-tab").disabled,"joined dataset");
+  assert($("comparison").textContent.includes("8 → 8 rows"));
+  $("filter-tab").click();
+  change("filter-column","amount"); change("filter-op","gt");
+  $("filter-value").value = "100"; submit("filter-form");
+  await until(()=>$("preview-limit").textContent==="Showing 3 of 3" && !$("filter-tab").disabled,"filtered dataset");
+  assert($("comparison").textContent.includes("8 → 3 rows"));
+  assert($("audit").textContent.includes("Full current dataset audit"));
+  // Exercise user-supplied strings as text nodes, not markup.
+  const raw = new TextEncoder().encode("id\n1\n");
+  Object.defineProperty($("upload"), "files", {value: [{
+    name:"<img onerror=alert(1)>",size:raw.length,arrayBuffer:async()=>raw.buffer
+  }]});
+  $("upload").dispatchEvent(new win.Event("change",{bubbles:true}));
+  await until(()=>$("title").textContent==="<img onerror=alert(1)>" && !$("filter-tab").disabled,"import as text");
+  assert.equal(win.document.querySelectorAll("img").length,0);
+  console.log("DOM/API integration smoke passed: synthetic import, blocked join, checked join, filter, row counts, lineage and audit.");
+} finally {
+  dom?.window.close();
+  server.kill();
+}
