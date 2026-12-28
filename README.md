@@ -10,6 +10,68 @@ It audits a pandas DataFrame in one function call and returns a structured repor
 
 ---
 
+## Try the released package: one table, two source outcomes
+
+A reporting agent receives two rows from its audio feed and none from its
+web feed. Was the web feed successfully empty, or did it time out? Those
+two cases can have identical rows but should not trigger the same action.
+
+Try this in a clean Python environment; no repository clone, AI SDK, API
+key, or external data source is needed.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install datatrusted==0.2.0
+```
+
+On Windows, activate with `.venv\Scripts\activate` in Command Prompt or
+`.venv\Scripts\Activate.ps1` in PowerShell.
+
+Save the following as `demo.py` and run `python demo.py`.
+
+```python
+from importlib.metadata import version
+import pandas as pd
+from datatrusted import SourceReceipt, Validator, check_input, check_sources
+
+assert version("datatrusted") == "0.2.0"
+
+rows = pd.DataFrame({"record_id": [1, 2], "source": ["audio", "audio"]})
+last_good = None
+
+for run, web_rows in (("web-empty", 0), ("web-timeout", None)):
+    receipts = (
+        SourceReceipt("audio", run, 2),
+        SourceReceipt("web", run, web_rows),
+    )
+    sources = check_sources(
+        rows, expected_sources=("audio", "web"), receipts=receipts, run_id=run
+    )
+    schema = check_input(
+        rows, required_columns=("record_id",),
+        validator=Validator().unique("record_id"),
+    )
+    accepted = sources.passed and schema.passed
+    if accepted:
+        last_good = (run, rows.copy())   # In-memory example, not durable storage.
+    codes = [issue.code for issue in (*sources.issues, *schema.issues)]
+    print(run, accepted, last_good[0] if last_good else None, codes)
+```
+
+Expected output:
+
+```text
+web-empty True web-empty []
+web-timeout False web-empty ['source_fetch_failed']
+```
+
+Only a verified refresh replaces the previous good snapshot. The retained
+run is **not current** after a failed refresh; label its age and scope if
+you display it. Receipts are supplied by the trusted loader, not inferred
+from the rows. See [source receipt checks](#check-that-every-source-actually-responded)
+for the full contract and limitations.
+
 ## Before your AI agent reads a table
 
 **A batch can pass every row check and still be missing a source.** In the example
@@ -113,7 +175,7 @@ Most data quality bugs surface late — after a model is in production, or after
 
 ## Features
 
-| Check | What it detects |
+| Feature | What it provides |
 |---|---|
 | **Schema / types** | Numeric data stored as strings, unparsed datetime columns, constant columns, high-cardinality object columns |
 | **Missing values** | Per-column counts and percentages, configurable threshold flagging |
@@ -124,7 +186,11 @@ Most data quality bugs surface late — after a model is in production, or after
 | **Train/test drift** | Numeric mean shift, categorical TVD, missing / unseen categories |
 | **Join integrity** | Duplicate join keys, unmatched keys, many-to-many detection |
 | **Rule validation** | Not-null, unique, numeric range, non-negative, date not in future, allowed values |
-| **Trust score** | A single 0–100 score derived from all checks, with transparent penalties |
+| **Audit trust score** | A heuristic 0–100 score for `audit()` findings, with transparent penalties; not a refresh verdict |
+| **HTML & Markdown reports** | Export an `AuditReport` with per-check findings |
+| **Agent input gate** (`check_input`) | Pass/fail against configured required columns, row count, expected values, and validation rules; also rejects ambiguous headers |
+| **Source receipt checks** (`check_sources`) | Distinguishes successful empty responses from failed fetches; detects missing, duplicate or stale receipts and row-count mismatches |
+| **AI agent integration** | Tested optional OpenAI Agents SDK example refuses reporting-tool calls when the refresh fails validation |
 
 ---
 
@@ -392,7 +458,7 @@ Validator()
 
 ## Trust score
 
-The score starts at 100 and deducts points for detected issues. The table below shows the penalty logic, which lives in `datatrusted/report.py` and is easy to adjust:
+The audit score starts at 100 and deducts points for detected issues. It summarizes `audit()` findings only: separate input, source receipt, join and drift checks do not affect it. A high score is not a reason to override a failed refresh gate. The table below shows the penalty logic, which lives in `datatrusted/report.py` and is easy to adjust:
 
 | Issue | Penalty |
 |---|---|
