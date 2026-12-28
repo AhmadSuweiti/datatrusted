@@ -93,7 +93,9 @@ npm run test:ui
 python benchmark.py
 ```
 
-The DOM smoke test runs the compiled app against the real localhost Python
+The separate Studio preview CI workflow runs the Python tests, TypeScript build and
+DOM smoke on relevant changes; it does not require a visual browser. The DOM
+smoke test runs the compiled app against the real localhost Python
 server through jsdom. Set `STUDIO_PYTHON` to select its Python executable or
 `STUDIO_TEST_PORT` to use a different test port. Optional visual/browser smoke
 is `python tests/browser_smoke.py <python-with-datatrusted> <chromium-path>`

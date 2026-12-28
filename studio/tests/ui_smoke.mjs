@@ -54,7 +54,7 @@ try {
     name:"<img onerror=alert(1)>",size:raw.length,arrayBuffer:async()=>raw.buffer
   }]});
   $("upload").dispatchEvent(new win.Event("change",{bubbles:true}));
-  await until(()=>$("title").textContent==="<img onerror=alert(1)>" && !$("filter-tab").disabled,"import as text");
+  await until(()=>$("title").textContent==="<img onerror=alert(1)>" && $("preview-limit").textContent==="Showing 1 of 1" && !$("filter-tab").disabled,"import as text");
   assert.equal(win.document.querySelectorAll("img").length,0);
   console.log("DOM/API integration smoke passed: synthetic import, blocked join, checked join, filter, row counts, lineage and audit.");
 } finally {
