@@ -33,6 +33,8 @@ from datatrusted.audit import audit
 from datatrusted.contracts import ContractCheck, DataContract
 from datatrusted.decisions import DecisionExample, DecisionModel, InputDecision
 from datatrusted.drift import compare_splits
+from datatrusted.events import validation_event
+from datatrusted.freshness import FreshnessCheck, FreshnessIssue, check_freshness
 from datatrusted.joins import check_join
 from datatrusted.models import (
     DriftReport,
@@ -72,6 +74,8 @@ __all__ = [
     "check_join",
     "check_input",
     "check_sources",
+    "check_freshness",
+    "validation_event",
     "DataContract",
     "DecisionModel",
     "DecisionExample",
@@ -83,6 +87,8 @@ __all__ = [
     "JoinReport",
     "InputCheck",
     "ContractCheck",
+    "FreshnessCheck",
+    "FreshnessIssue",
     "InputIssue",
     "SourceCheck",
     "SourceIssue",

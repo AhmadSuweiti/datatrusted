@@ -39,7 +39,7 @@ jobs:
           py="$test_dir/venv/bin/python"
           "$py" -I -m pip install "$wheel_dir"/*.whl pytest "$PANDAS_SPEC" "$NUMPY_SPEC"
           "$py" -I -m pip check
-          cp -r tests pyproject.toml examples/source_receipts.py examples/airtable_scope.py examples/reusable_contract.py examples/agent_input_gate.py "$test_dir/"
+          cp -r tests pyproject.toml examples/source_receipts.py examples/airtable_scope.py examples/reusable_contract.py examples/agent_input_gate.py examples/reporting_readiness.py "$test_dir/"
           cd "$test_dir"
           "$py" -I - <<'PY'
           import sys
@@ -68,6 +68,7 @@ jobs:
           PY
           "$py" -I airtable_scope.py
           "$py" -I reusable_contract.py
+          "$py" -I reporting_readiness.py
           "$py" -I agent_input_gate.py > agent-verdicts.jsonl
           "$py" -I - <<'PY'
           import json

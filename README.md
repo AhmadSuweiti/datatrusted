@@ -232,6 +232,8 @@ Most data quality bugs surface late — after a model is in production, or after
 | **AI agent integration** | Tested optional OpenAI Agents SDK example refuses reporting-tool calls when the refresh fails validation |
 | **Reusable data contracts** (development checkout) | Immutable source roster and table policy for repeated refreshes |
 | **Advisory decision model** (development checkout) | Local example-based triage of validation failures; never overrides a gate |
+| **Freshness check** (development checkout) | Rejects missing, invalid, future or too-old trustworthy timestamp metadata |
+| **Minimal validation event** (development checkout) | Combined verdict and allowlisted issue codes, without dataset identifiers or row counts |
 
 ---
 
@@ -527,6 +529,54 @@ separately and only promote after all application checks pass.
 and counts; don't send it to an untrusted sink or hosted model by default.
 Return fixed refusal text to an agent and explicitly select appropriate event
 fields for shared logs.
+
+### Check freshness and export a minimal validation event
+
+These APIs are available in the development checkout; they are not in
+PyPI v0.2.0. The caller supplies an explicit aware reference time and a
+trusted observation timestamp. Both ends of the permitted age interval
+are inclusive; no system clock, assumed timezone or external service is used.
+
+```python
+from datetime import datetime, timedelta, timezone
+from datatrusted import check_freshness, validation_event
+
+reference = datetime(2026, 12, 28, 9, 0, tzinfo=timezone.utc)
+result = check_freshness(
+    observed_at,  # trusted loader metadata, timezone-aware datetime or None
+    as_of=reference,
+    max_age=timedelta(minutes=15),
+)
+event = validation_event(result)  # {"passed": ..., "issue_codes": [...]}
+```
+
+Use the metadata that answers your question. A recent successful fetch
+does not prove the underlying data has caught up, and a timestamp without
+the correct business period does not prove a report covers that period.
+Check requested scope and a provider-defined readiness signal separately.
+Missing or unsupported readiness must not be treated as a verified zero.
+Supply independent checks for every relevant source or observation.
+
+`validation_event(contract_result, freshness_result)` combines only the
+supplied gate verdicts, with deduplicated, allowlisted issue codes. Unlike
+detailed local `to_dict()` diagnostics, it omits source and contract IDs,
+column labels, counts, timestamps, values and advisory text. Unknown codes
+collapse to `other_blocking_issue`. It does not write logs, send telemetry,
+or authorize publication. Even minimal events can reveal operational status;
+decide which destinations are appropriate.
+
+Run `python examples/reporting_readiness.py` from an installed source
+checkout for a fictional monthly/quarterly reporting recipe. It checks
+terminal receipts, age, dataset identity, half-open timezone-aware period,
+explicit scoped readiness, and the declared composite bucket grain before
+running a consumer. An upstream period that is pending or wrong can still
+receive `no_action` from the optional decision model because that model
+only advised on the contract; the final application gate still refuses
+publication. Failed refreshes retain only the appropriate prior approved
+scope, if any. The example emits a minimal final publication outcome and
+fixed reason separately from validation details, and asserts the consumer
+never runs for rejected candidates. The synthetic fixture is not a provider
+integration, production storage or an automatic retry policy.
 
 ### `compare_splits(train_df, test_df, target=None) → DriftReport`
 
