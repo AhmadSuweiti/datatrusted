@@ -78,3 +78,14 @@ def test_later_source_change_after_roster_capture_fails(tmp_path,monkeypatch):
     monkeypatch.setattr(ParquetEngine,"register_files",register)
     with pytest.raises(EngineError,match="changed after roster capture"):
         run_partitioned(recipe(),[a,b],start=0,stop=4)
+
+
+def test_partitioned_alias_collision_preflight(tmp_path):
+    a=parquet(tmp_path,"a","SELECT * FROM (VALUES (1::BIGINT,10::INTEGER,999)) t(id,amount,k0)")
+    b=parquet(tmp_path,"b","SELECT * FROM (VALUES (1::BIGINT,1::INTEGER,999)) t(id,region,g0)")
+    from join_recipe import JoinRecipe
+    spec=recipe().to_dict()
+    spec["left_columns"]+=["k0"]
+    spec["right_columns"]+=["g0"]
+    out=run_partitioned(JoinRecipe.from_dict(spec),[RangePartition(0,2,[a],[b],1,1)],start=0,stop=2)
+    assert out["result"]["rows"]==[(1,1,10)]

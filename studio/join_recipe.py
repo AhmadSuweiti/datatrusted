@@ -98,7 +98,7 @@ class JoinRecipe:
             aggregate=engine.aggregate(j.id,group_by=self.group_by,
                                        sum_column=self.sum_column,max_groups=self.max_groups)
             return {"input_rows":[left.rows,right.rows],"projected_columns":[len(l.columns),len(r.columns)],
-                    "output_columns":[n for n,_ in j.columns],"joined_rows":j.rows,
+                    "output_columns":[n for n,_ in j.columns],"output_schema":j.columns,"joined_rows":j.rows,
                     "joined_dataset":j.id,"join_check":report,"result":aggregate}
         except BaseException:
             for ident in set(engine._datasets)-before:

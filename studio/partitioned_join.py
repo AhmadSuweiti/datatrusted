@@ -129,6 +129,7 @@ def run_partitioned(recipe,partitions,*,start,stop,threads=2,memory_mb=512,temp_
             if len(totals)>recipe.max_groups:
                 raise EngineError("Combined aggregate exceeds the recipe group limit.")
             output_columns=result["output_columns"]
+            output_schema=result["output_schema"]
             # Engine is private to this run; neither source nor intermediate
             # handles need to survive after this bounded partition result.
             engine._datasets.clear()
@@ -140,5 +141,6 @@ def run_partitioned(recipe,partitions,*,start,stop,threads=2,memory_mb=512,temp_
     return {"partitions":len(partitions),"input_rows":[expected_left,expected_right],
             "joined_rows":joined,"join_check":{"allowed":True,"rows":joined,
             "output_columns":len(output_columns),**checks},"output_columns":output_columns,
+            "output_schema":output_schema,
             "result":{"group_by":recipe.group_by,"sum_column":recipe.sum_column,
                       "rows":rows,"exact":True}}

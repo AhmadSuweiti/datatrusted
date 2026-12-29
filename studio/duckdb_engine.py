@@ -296,7 +296,7 @@ class ParquetEngine:
         # Generated aliases keep key names independent from count aliases.
         aliases = [f"k{i}" for i in range(len(keys))]
         select = ", ".join(f"{_ident(k)} AS {a}" for k,a in zip(keys,aliases))
-        group = ", ".join(aliases)
+        group = ", ".join(str(i+1) for i in range(len(aliases)))  # SELECT positions, not input names
         on = " AND ".join(f"l.{a} = r.{a}" for a in aliases)
         lnull = " OR ".join(f"l.{a} IS NULL" for a in aliases)
         rnull = " OR ".join(f"r.{a} IS NULL" for a in aliases)
@@ -380,7 +380,7 @@ class ParquetEngine:
             if t not in INTEGER_BOUNDS:
                 raise EngineError("Sum requires an exact integer column.")
             selection += [f"sum(CAST({_ident(n)} AS HUGEINT)) AS total"]
-        grouping = " GROUP BY "+", ".join(f"g{i}" for i in range(len(groups))) if groups else ""
+        grouping = " GROUP BY "+", ".join(str(i+1) for i in range(len(groups))) if groups else ""
         # Avoid copying unbounded text group keys into Python.
         bounded = [f"CASE WHEN length(g{i}) <= 4096 THEN g{i} ELSE NULL END" if t=="VARCHAR" else f"g{i}"
                    for i,(_,t) in enumerate(groups)]

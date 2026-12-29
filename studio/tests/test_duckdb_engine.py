@@ -205,3 +205,17 @@ def test_explicit_partition_roster_schema_and_change(tmp_path):
         os.utime(a,ns=(a.stat().st_atime_ns,a.stat().st_mtime_ns+1_000_000))
         with pytest.raises(EngineError,match="changed"):
             e.aggregate(d.id,sum_column="amount")
+
+
+def test_group_alias_collisions_single_and_composite(tmp_path):
+    a=parquet(tmp_path,"alias_a","SELECT * FROM (VALUES (1::BIGINT,1::INTEGER,'A',7,10,20,30,40),"
+              "(2::BIGINT,1::INTEGER,'A',7,11,21,31,50)) t(id,line,region,zone,k0,k1,g0,g1)")
+    b=parquet(tmp_path,"alias_b","SELECT * FROM (VALUES (1::BIGINT,1::INTEGER,'one',99),"
+              "(2::BIGINT,1::INTEGER,'two',99)) t(id,line,label,k0)")
+    with ParquetEngine() as e:
+        l,r=e.register(a),e.register(b)
+        assert e.inspect_join(l.id,r.id,["id"],"inner","one_to_one")["rows"]==2
+        j=e.join(l.id,r.id,["id","line"],"inner","one_to_one")
+        assert set(e.preview(j.id,["id","line","label"])["rows"])=={(1,1,"one"),(2,1,"two")}
+        assert e.aggregate(l.id,group_by=["region"],sum_column="g1")["rows"]==[("A",2,90)]
+        assert e.aggregate(l.id,group_by=["region","zone"],sum_column="g1")["rows"]==[("A",7,2,90)]

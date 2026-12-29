@@ -209,3 +209,20 @@ file metadata checks are not authentication or a concurrent-writer snapshot.
 Automatic range discovery, repartitioning, durable results, and a UI
 are not implemented. This is the actual adapter, separate from the
 generated-range 900M logical benchmark.
+
+### Exact browser-compatible wire format (future HTTP integration)
+
+Python engine methods continue returning native integers. The optional
+`duckdb_wire.preview_wire(schema, preview)` and
+`duckdb_wire.aggregate_wire(schema, aggregate)` serialize only bounded
+results, with explicit field types and encoding labels. Every BIGINT,
+UBIGINT and HUGEINT is represented as a decimal string, even small values
+of those types; integer sums always use strings. Bounded counts stay JSON
+numbers. Non-finite FLOAT/DOUBLE preview values are tagged objects such as
+`{"non_finite":"NaN"}`, distinct from genuine SQL null. Finite floats
+remain approximate. Strict JSON can use `allow_nan=False`; clients must
+not convert exact decimal strings back to JavaScript Number for display,
+sorting or comparisons. Aggregate fields identify group/count/sum roles.
+The recipe and range-partition result include `output_schema` for this
+boundary. These helpers do not yet add a browser route or an end-to-end
+Chrome test; that integration is separate.
