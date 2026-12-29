@@ -368,3 +368,30 @@ host, 2 DuckDB threads and 512 MB buffer (not a process cap):
 The test suite additionally uses tiny local Parquet/CSV fixtures to
 prove that a genuine unmatched key is grouped separately from literal
 `Unknown` and `N/A` labels. No upstream datasets are committed.
+
+
+### Draft reviewer ZIP (no Node at runtime)
+
+The core PyPI wheel does not include Studio. A developer can build a
+separate local review bundle from the exact checked-out Git revision:
+
+```sh
+python studio/build_review_bundle.py --output ./datatrusted-studio-review.zip
+```
+
+The builder requires Node/npm (build only). It uses the tracked source
+from `git archive HEAD`, builds TypeScript in a fresh temporary extraction,
+and packages those sources plus the five matching static assets, license,
+pinned review requirements, quickstart and SHA-256 manifest. No local
+changes, user files, data binaries, virtual environments, node_modules or
+Git metadata are included. The source manifest is informational, not a
+signature. CI rehearses an extracted ZIP in a fresh Python 3.12 virtual
+environment with node/npm absent from PATH, including the actual local
+server CLI, checked and blocked joins, formula coverage, and run exports.
+The Linux workflow also runs installed Chrome tests from the unpacked
+bundle. Windows uses the same HTTP rehearsal; macOS has not been
+verified. See CI results for the particular revision.
+
+This is a private **draft reviewer build**, not a release or an installer
+published to PyPI. It requires Python and package downloads. The
+repository's normal development setup remains unchanged.

@@ -57,6 +57,19 @@ jobs:
           python tests/browser_smoke.py python chrome 18766 browser-artifacts/narrow.png 390 844
           python tests/parquet_browser_smoke.py python chrome 18771 browser-artifacts/parquet-desktop.png 1440 1080
           python tests/parquet_browser_smoke.py python chrome 18772 browser-artifacts/parquet-narrow.png 390 844
+      - name: Rehearse extracted reviewer ZIP without Node on PATH
+        run: |
+          python studio/build_review_bundle.py --output "${RUNNER_TEMP}/studio-review.zip"
+          python -m zipfile -e "${RUNNER_TEMP}/studio-review.zip" "${RUNNER_TEMP}/review-extracted"
+          review="${RUNNER_TEMP}/review-extracted/datatrusted-studio-review"
+          venv="${RUNNER_TEMP}/review-venv"
+          python -m venv "$venv"
+          cd "$review"
+          PATH="$venv/bin" "$venv/bin/python" -m pip install . -r requirements-review.txt
+          PATH="$venv/bin" "$venv/bin/python" studio/review_smoke.py --require-no-node
+          PATH="$venv/bin" "$venv/bin/python" -m pip install 'playwright==1.66.1'
+          PATH="$venv/bin" "$venv/bin/python" studio/tests/browser_smoke.py "$venv/bin/python" /opt/google/chrome/chrome 18781
+          PATH="$venv/bin" "$venv/bin/python" studio/tests/parquet_browser_smoke.py "$venv/bin/python" /opt/google/chrome/chrome 18782
       - name: Save synthetic browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -65,3 +78,29 @@ jobs:
           path: studio/browser-artifacts/*.png
           if-no-files-found: ignore
           retention-days: 7
+  reviewer-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Rehearse extracted reviewer ZIP on Windows without Node on PATH
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "studio-review.zip"
+          $dest = Join-Path $env:RUNNER_TEMP "review-extracted"
+          $venv = Join-Path $env:RUNNER_TEMP "review-venv"
+          python studio/build_review_bundle.py --output "$zip"
+          python -m zipfile -e "$zip" "$dest"
+          python -m venv "$venv"
+          $scripts = Join-Path $venv "Scripts"
+          $python = Join-Path $scripts "python.exe"
+          $env:PATH = "$scripts;$env:SystemRoot\System32;$env:SystemRoot"
+          Set-Location (Join-Path $dest "datatrusted-studio-review")
+          & $python -m pip install . -r requirements-review.txt
+          & $python studio/review_smoke.py --require-no-node
