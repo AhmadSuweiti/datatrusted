@@ -129,6 +129,15 @@ class StudioHandler(BaseHTTPRequestHandler):
                 raise StudioError("Expected a JSON object.")
             path = urlsplit(self.path).path
             state = self.server.workspace
+            if path == "/api/parquet/schemas":
+                if not self.server.runs:
+                    self.json(404,{"error":"Parquet recipes are not enabled."})
+                else:
+                    try:
+                        self.json(200,self.server.runs.schemas(payload))
+                    except RunRequestError as exc:
+                        self.json(exc.status,{"error":str(exc)})
+                return
             if path == "/api/parquet/runs":
                 if not self.server.runs:
                     self.json(404,{"error":"Parquet recipes are not enabled."})

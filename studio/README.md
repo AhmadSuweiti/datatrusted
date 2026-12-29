@@ -181,6 +181,15 @@ path, discover files, run arbitrary SQL, or access external sources.
 Choose exact shared join keys, projected columns, expected cardinality,
 and optional group and integer sum fields. Column lists use commas as
 separators (use the Python API for literal column names containing commas).
+Choose source columns by searching their exact names or types. Projection
+choices preserve their selected order; groups and sums come from projected
+columns, and shared join keys must be selected on both sides with the same
+exact eligible type. Source changes retain selected names and block the run
+if a field becomes unavailable or incompatible. Refresh source schemas to
+recheck the local configured roster. Schema inspection uses Parquet
+registration metadata and does not replace execution-time validation.
+Commas, surrounding spaces and Unicode names round-trip unchanged.
+
 Save or load a version-1 recipe JSON; a recipe contains structured choices,
 not file paths or bindings. The UI asks the user to pick sources again.
 

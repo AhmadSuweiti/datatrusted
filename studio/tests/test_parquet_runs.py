@@ -81,6 +81,7 @@ def test_status_poll_during_paused_worker_and_repeated_runs(service,monkeypatch)
         assert status==200 and r["status"]=="running" and r["result"] is None
         assert req(port,"/api/parquet/runs",payload())[0]==409
         assert req(port,"/api/demo",{})[0]==409
+        assert req(port,"/api/parquet/schemas",{"left":"orders","right":"campaigns"})[0]==409
         assert req(port,"/api/parquet")[1]["active"]==id
     finally:
         release.set()
@@ -147,3 +148,37 @@ def test_catalog_locally_configured_relative_paths(tmp_path):
         catalog.write_text(json.dumps({"sources":entries}))
         with pytest.raises(RunRequestError):load_catalog(catalog)
     finally:owner.cleanup()
+
+def test_typed_schema_and_exact_names(service):
+    manager,port=service
+    status,got=req(port,"/api/parquet/schemas",{"left":"header_orders","right":"header_mapping"})
+    assert status==200
+    assert got=={
+        "header_orders":{"fields":[{"name":" Campaign ID ","dtype":"BIGINT"},{"name":"Ad, spend","dtype":"BIGINT"}]},
+        "header_mapping":{"fields":[{"name":" Campaign ID ","dtype":"BIGINT"},{"name":"مدينة","dtype":"VARCHAR"}]},
+    }
+    assert req(port,"/api/parquet/schemas",{"left":"/tmp/file.parquet","right":"header_mapping"})[0]==400
+    assert req(port,"/api/parquet/schemas",{"left":"header_orders","right":"header_mapping"},{"Origin":"https://example.invalid"})[0]==403
+    recipe=DEMO_RECIPE|{"left_columns":[" Campaign ID ","Ad, spend"],"right_columns":[" Campaign ID ","مدينة"],
+                        "keys":[" Campaign ID "],"group_by":["مدينة"],"sum_column":"Ad, spend"}
+    good=wait(port,start(port,{"left":"header_orders","right":"header_mapping","recipe":recipe}))
+    assert good["status"]=="succeeded"
+    assert {tuple(r) for r in good["result"]["aggregate"]["rows"]}=={("Amman",1,"12"),("Irbid",1,"7")}
+    status,wide=req(port,"/api/parquet/schemas",{"left":"wide_schema","right":"header_mapping"})
+    assert status==200 and len(wide["wide_schema"]["fields"])==1000
+    assert wide["wide_schema"]["fields"][-1]=={"name":"feature_0998","dtype":"INTEGER"}
+    # A metadata inspection is never permission to use an incompatible source.
+    blocked=wait(port,start(port,{"left":"header_orders","right":"header_wrong_type","recipe":recipe}))
+    assert blocked["status"]=="blocked" and blocked["result"] is None
+
+def test_stale_schema_rechecked_before_run(service):
+    import shutil
+    manager,port=service
+    assert req(port,"/api/parquet/schemas",{"left":"header_orders","right":"header_mapping"})[0]==200
+    shutil.copyfile(manager.sources["header_wrong_type"].files[0],manager.sources["header_mapping"].files[0])
+    recipe=DEMO_RECIPE|{"left_columns":[" Campaign ID ","Ad, spend"],"right_columns":[" Campaign ID ","مدينة"],
+                        "keys":[" Campaign ID "],"group_by":["مدينة"],"sum_column":"Ad, spend"}
+    blocked=wait(port,start(port,{"left":"header_orders","right":"header_mapping","recipe":recipe}))
+    assert blocked["status"]=="blocked" and blocked["result"] is None
+    status,revised=req(port,"/api/parquet/schemas",{"left":"header_orders","right":"header_mapping"})
+    assert status==200 and revised["header_mapping"]["fields"][0]["dtype"]=="VARCHAR"

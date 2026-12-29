@@ -83,6 +83,14 @@ def demo_catalog():
                       "SELECT * FROM (VALUES (101::BIGINT,'North'),(101::BIGINT,'Extra'),(102::BIGINT,'South')) t(campaign_id,region)"),
         "precision_orders":("Precision fixture · wide integers",
              "SELECT * FROM (VALUES (9007199254740992::BIGINT,9223372036854775807::BIGINT,'NaN'::DOUBLE),(9007199254740992::BIGINT,2::BIGINT,'Infinity'::DOUBLE),(9007199254740993::BIGINT,3::BIGINT,'-Infinity'::DOUBLE),(9007199254740993::BIGINT,NULL::BIGINT,NULL::DOUBLE)) t(campaign_id,amount_cents,quality_signal)"),
+        "header_orders":("Exact headers · orders",
+                         'SELECT * FROM (VALUES (1::BIGINT,12::BIGINT),(2::BIGINT,7::BIGINT)) t(" Campaign ID ","Ad, spend")'),
+        "header_mapping":("Exact headers · mapping",
+                          """SELECT * FROM (VALUES (1::BIGINT,'Amman'),(2::BIGINT,'Irbid')) t(" Campaign ID ","مدينة")"""),
+        "wide_schema":("Wide schema · 1,000 columns",
+                       "SELECT 1::BIGINT AS campaign_id, "+", ".join(f"0::INTEGER AS feature_{i:04d}" for i in range(999))),
+        "header_wrong_type":("Exact headers · incompatible mapping",
+                             """SELECT * FROM (VALUES ('1','Amman'),('2','Irbid')) t(" Campaign ID ","مدينة")"""),
         "precision_campaigns":("Precision mapping · adjacent IDs",
              "SELECT * FROM (VALUES (9007199254740992::BIGINT,'A'),(9007199254740993::BIGINT,'B')) t(campaign_id,region)"),
     }
@@ -118,6 +126,7 @@ class RunManager:
         self._lock=Lock()
         self._runs=OrderedDict()
         self._active=None
+        self._inspecting=False
         self._closed=False
         self._worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix="studio-parquet")
 
@@ -140,6 +149,36 @@ class RunManager:
                 raise RunRequestError("Run not found or expired from local history.",404)
             return dict(self._runs[ident])
 
+    def schemas(self,payload):
+        """Bounded metadata for two configured sources; never a run approval."""
+        from duckdb_engine import EngineError,ParquetEngine
+        if not isinstance(payload,dict) or set(payload)!={"left","right"}:
+            raise RunRequestError("Choose two configured sources.")
+        ids=(payload["left"],payload["right"])
+        if any(not isinstance(i,str) or i not in self.sources for i in ids):
+            raise RunRequestError("Choose two configured sources.")
+        with self._lock:
+            if self._closed: raise RunRequestError("Run service is closed.",503)
+            if self._active is not None or self._inspecting:
+                raise RunRequestError("Wait for the active recipe or schema inspection.",409)
+            self._inspecting=True
+        try:
+            with ParquetEngine(threads=2,memory_mb=512,temp_mb=1024,max_rows=self.max_rows) as engine:
+                result={}
+                for ident in dict.fromkeys(ids):
+                    source=self.sources[ident]
+                    if any(p.resolve()!=p or not p.is_file() for p in source.files):
+                        raise EngineError("A configured Parquet path changed; restart with a verified catalog.")
+                    dataset=engine.register_files(source.files)
+                    engine._check(dataset._sources)
+                    result[ident]={"fields":[{"name":n,"dtype":t} for n,t in dataset.columns]}
+                return result
+        except EngineError as exc:
+            raise RunRequestError(str(exc)) from None
+        finally:
+            with self._lock:
+                self._inspecting=False
+
     def start(self,payload):
         from duckdb_engine import EngineError
         from join_recipe import JoinRecipe
@@ -152,7 +191,7 @@ class RunManager:
         except EngineError as exc: raise RunRequestError(str(exc)) from None
         with self._lock:
             if self._closed: raise RunRequestError("Run service is closed.",503)
-            if self._active is not None: raise RunRequestError("One recipe is already running.",409)
+            if self._active is not None or self._inspecting: raise RunRequestError("One recipe or schema inspection is already running.",409)
             while len(self._runs)>=HISTORY:
                 self._runs.popitem(last=False)
             ident=uuid4().hex

@@ -27,16 +27,16 @@
           <p id="demo-explanation" class="help" hidden>Sample orders revenue by campaign. A duplicate campaign mapping could double-count revenue; checked joins refuse it before totals are published. The precision fixture uses intentionally extreme synthetic integers.</p>
           <form id="large-form">
             <div class="form-row"><label>Left source<select id="left-source"></select></label><label>Right source<select id="right-source"></select></label></div>
-            <label>Left columns (comma-separated)<input id="left-columns" required></label>
-            <label>Right columns (comma-separated)<input id="right-columns" required></label>
-            <label>Shared join keys (comma-separated)<input id="keys" required></label>
+            <div class="schema-picker" id="left-columns"><label for="left-columns-search">Left columns</label><input id="left-columns-search" type="search" placeholder="Search exact columns"><div id="left-columns-choices" class="column-options"></div><div id="left-columns-selected" class="column-selected"></div></div>
+            <div class="schema-picker" id="right-columns"><label for="right-columns-search">Right columns</label><input id="right-columns-search" type="search" placeholder="Search exact columns"><div id="right-columns-choices" class="column-options"></div><div id="right-columns-selected" class="column-selected"></div></div>
+            <div class="schema-picker" id="keys"><label for="keys-search">Shared join keys</label><input id="keys-search" type="search" placeholder="Search exact columns"><div id="keys-choices" class="column-options"></div><div id="keys-selected" class="column-selected"></div></div>
             <div class="form-row"><label>Join type<select id="how"><option value="left">Left</option><option value="inner">Inner</option></select></label>
               <label>Expected relationship<select id="cardinality"><option value="many_to_one">Many → one</option><option value="one_to_one">One → one</option><option value="one_to_many">One → many</option></select></label></div>
-            <label>Group by (comma-separated; blank for one total)<input id="group-by"></label>
-            <label>Integer sum column (optional)<input id="sum-column"></label>
-            <label>Maximum output groups<input id="max-groups" type="number" min="1" max="1000" value="100" required></label>
-            <div class="form-row"><button class="button primary" id="run" type="submit">Run checked recipe</button><button class="button secondary" id="download" type="button">Save recipe JSON</button></div><button class="button secondary" id="load" type="button">Load recipe JSON</button><input type="file" id="load-file" accept=".json,application/json" hidden>
-            <p class="help">Source files are configured when the local process starts. Edit the recipe by exact column name (comma-separated fields cannot themselves contain commas). No arbitrary SQL or browser file paths.</p>
+            <div class="schema-picker" id="group-by"><label for="group-by-search">Group by (optional)</label><input id="group-by-search" type="search" placeholder="Search exact columns"><div id="group-by-choices" class="column-options"></div><div id="group-by-selected" class="column-selected"></div></div>
+            <div class="schema-picker" id="sum-column"><label for="sum-column-search">Integer sum column (optional)</label><input id="sum-column-search" type="search" placeholder="Search exact columns"><div id="sum-column-choices" class="column-options"></div><div id="sum-column-selected" class="column-selected"></div></div>
+            <button id="refresh-schema" class="button secondary" type="button">Refresh source schemas</button><p id="schema-status" class="help" role="status" aria-live="polite">Loading source schemas…</p><label>Maximum output groups<input id="max-groups" type="number" min="1" max="1000" value="100" required></label>
+            <div class="form-row"><button class="button primary" id="run" type="submit" disabled>Run checked recipe</button><button class="button secondary" id="download" type="button">Save recipe JSON</button></div><button class="button secondary" id="load" type="button">Load recipe JSON</button><input type="file" id="load-file" accept=".json,application/json" hidden>
+            <p class="help">Source files are configured when the local process starts. Choose typed columns from the selected source schemas. Selected names and order are preserved exactly; changing sources never silently rewrites a recipe. Metadata is advisory until the engine checks the actual files. No arbitrary SQL or browser file paths.</p>
           </form>
         </section>
         <section class="card"><div class="eyebrow">RUN STATUS</div><h2>Execution</h2>

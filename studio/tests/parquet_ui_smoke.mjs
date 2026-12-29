@@ -14,20 +14,45 @@ try{
  // TypeScript emits an empty module export; jsdom evaluates script body only.
  win.eval((await readFile("dist/parquet.js","utf8")).replace(/export\s*\{\s*\};?\s*$/,""));
  const $=id=>win.document.getElementById(id);
+ const source=async(id,value)=>{$(id).value=value;$(id).dispatchEvent(new win.Event("change"));await until(()=>!$(id).disabled,"schema selection");};
+ const choose=(id,name)=>{
+   const search=$(id+"-search");search.value=name;search.dispatchEvent(new win.Event("input"));
+   const button=Array.from($(id+"-choices").querySelectorAll("button")).find(b=>b.dataset.column===name);
+   assert(button&&!button.disabled);button.click();
+ };
  const kick=()=> $("large-form").dispatchEvent(new win.Event("submit",{bubbles:true,cancelable:true}));
  const rows=()=>Array.from(win.document.querySelectorAll("#aggregate-table tbody tr"),r=>[...r.querySelectorAll("td")].map(td=>td.textContent)).sort();
- await until(()=>$("left-source").value==="orders"&&!$("large-workspace").hidden,"catalog").catch(e=>{console.error("notice",$("notice").textContent,"sources",$("left-source").innerHTML);throw e;});
+ await until(()=>$("left-source").value==="orders"&&!$("large-workspace").hidden&&!$("run").disabled,"catalog").catch(e=>{console.error("notice",$("notice").textContent,"sources",$("left-source").innerHTML);throw e;});
  kick();
  await until(()=>$("result-badge").textContent.includes("2 groups")&&!$("run").disabled,"success");
  assert.deepEqual(rows(),[["101","North","2","19500"],["102","South","2","7500"]]);
- $("right-source").value="duplicates";kick();
+ await source("right-source","duplicates");kick();
  await until(()=>$("run-status").textContent.includes("Blocked")&&!$("run").disabled,"blocked");
  assert.deepEqual(rows(),[["101","North","2","19500"],["102","South","2","7500"]]);
- $("left-source").value="precision_orders";$("right-source").value="precision_campaigns";kick();
+ await source("left-source","precision_orders");await source("right-source","precision_campaigns");kick();
  await until(()=>$("result-note").textContent.includes("Precision fixture")&&!$("run").disabled,"precision");
  assert.deepEqual(rows(),[["9007199254740992","A","2","9223372036854775809"],["9007199254740993","B","2","3"]]);
  const cells=[...win.document.querySelectorAll("#preview-table td")].map(x=>x.textContent);
  assert(["NULL","NaN","Infinity","-Infinity"].every(x=>cells.includes(x)));
  await until(()=>$("notice").textContent==="Recipe completed.","settled status");
+ await source("left-source","header_orders");await source("right-source","header_mapping");
+ assert($("run").disabled);assert($("schema-status").textContent.includes("unavailable"));
+ for(const id of ["left-columns","right-columns","keys","group-by","sum-column"]){
+   while($(id+"-selected").querySelector("button"))$(id+"-selected").querySelector("button").click();
+ }
+ choose("left-columns"," Campaign ID ");choose("left-columns","Ad, spend");
+ choose("right-columns"," Campaign ID ");choose("right-columns","مدينة");
+ choose("keys"," Campaign ID ");choose("group-by","مدينة");choose("sum-column","Ad, spend");
+ assert(!$("run").disabled);kick();
+ await until(()=>$("result-note").textContent.includes("Exact headers")&&!$("run").disabled,"exact headers");
+ assert.deepEqual(rows(),[["Amman","1","12"],["Irbid","1","7"]]);
+ await source("right-source","header_wrong_type");
+ assert($("run").disabled);assert($("schema-status").textContent.includes("incompatible"));
+ await source("right-source","header_mapping");assert(!$("run").disabled);
+ await source("left-source","wide_schema");
+ assert($("left-columns-choices").textContent.includes("of 1,000"));
+ choose("left-columns","feature_0998");
+ assert($("left-columns-selected").textContent.includes("feature_0998"));
+ assert($("run").disabled);
  console.log("Parquet DOM/API integration passed: actual checked run, blocked result preserved, exact keys/sums and nonfinite/null.");
 }finally{dom?.window.close();server.kill();}
