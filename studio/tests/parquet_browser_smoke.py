@@ -127,6 +127,39 @@ def main():
             choose("left-columns","feature_0998")
             expect(page.locator("#left-columns-selected")).to_contain_text("feature_0998")
             expect(page.locator("#run")).to_be_disabled()
+            page.locator("#formula-demo").click()
+            expect(page.locator("#run")).to_be_enabled()
+            expect(page.locator("#calculation")).to_have_value("difference")
+            expect(page.locator("#minuend-selected")).to_contain_text("revenue_cents")
+            expect(page.locator("#subtrahend-selected")).to_contain_text("cost_cents")
+            with page.expect_download() as download:
+                page.locator("#download").click()
+            formula=json.loads(download.value.path().read_text())
+            assert formula["version"]==2 and formula["difference"]=={"left_column":"revenue_cents","right_column":"cost_cents","name":"profit_cents"}
+            page.locator("#difference-name").fill("CAMPAIGN")
+            expect(page.locator("#run")).to_be_disabled()
+            page.locator("#load-file").set_input_files({"name":"formula.json","mimeType":"application/json","buffer":json.dumps(formula).encode()})
+            expect(page.locator("#difference-name")).to_have_value("profit_cents")
+            expect(page.locator("#run")).to_be_enabled()
+            with page.expect_download() as download:
+                page.locator("#download").click()
+            assert json.loads(download.value.path().read_text())==formula
+            page.locator("#run").click()
+            expect(page.locator("#result-note")).to_contain_text("3 of 6 rows contributed",timeout=15000)
+            expect(page.locator("#result-badge")).to_contain_text("partial formula")
+            assert {tuple(row.locator("td").all_text_contents()) for row in page.locator("#aggregate-table tbody tr").all()}=={
+                ("A","3","2 of 3","18446744073709551610"),("B","1","0 of 1","NULL"),
+                ("C","1","1 of 1","0"),("D","1","0 of 1","NULL")}
+            expect(page.locator("#run-evidence")).to_contain_text("Unmatched rows: 1 left")
+            expect(page.locator("#run")).to_be_enabled()
+            if screenshot:page.screenshot(path=screenshot.with_name(screenshot.stem+"-formula.png"),full_page=True)
+            # A saved v1 remains loadable after a v2 run.
+            page.locator("#load-file").set_input_files({"name":"v1.json","mimeType":"application/json","buffer":json.dumps(saved).encode()})
+            expect(page.locator("#calculation")).to_have_value("sum")
+            with page.expect_download() as download:
+                page.locator("#download").click()
+            assert json.loads(download.value.path().read_text())==saved
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
             assert not errors,errors
             browser.close()
         print("Parquet browser smoke passed: actual checked aggregate, blocked rerun preserves result, exact wide IDs/sum, nonfinite/null, save/load recipe.")

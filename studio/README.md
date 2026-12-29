@@ -179,8 +179,7 @@ python server.py --parquet-catalog ./catalog.json --parquet-max-rows 200000000
 The browser chooses catalog **IDs** only. It cannot pass a filesystem
 path, discover files, run arbitrary SQL, or access external sources.
 Choose exact shared join keys, projected columns, expected cardinality,
-and optional group and integer sum fields. Column lists use commas as
-separators (use the Python API for literal column names containing commas).
+and optional group and integer sum fields.
 Choose source columns by searching their exact names or types. Projection
 choices preserve their selected order; groups and sums come from projected
 columns, and shared join keys must be selected on both sides with the same
@@ -190,7 +189,20 @@ recheck the local configured roster. Schema inspection uses Parquet
 registration metadata and does not replace execution-time validation.
 Commas, surrounding spaces and Unicode names round-trip unchanged.
 
-Save or load a version-1 recipe JSON; a recipe contains structured choices,
+**Try fictional profit formula** loads a version-2 join/difference recipe.
+Choose same-unit integer fields (e.g. revenue and cost in cents) from the
+left and right projections, excluding right join keys. The single operation
+is left minus right per joined row, then exact grouped sum. Both operands
+are converted to HUGEINT before subtraction. Unknown operands (including
+unmatched right rows) remain NULL; each group displays joined row count
+and contributing row count, so a partial total cannot be mistaken for a
+complete one. Zero contributors produces NULL, distinct from true zero.
+This is a bounded grouped result, not a materialized derived dataset.
+No arbitrary expressions, automatic unit inference, division or formula
+chains. Existing version-1 recipes keep their count/sum behavior (which
+ignores NULL inputs and does not report contribution coverage).
+
+Save or load a version-1 or version-2 recipe JSON; a recipe contains structured choices,
 not file paths or bindings. The UI asks the user to pick sources again.
 
 One background worker owns a fresh DuckDB engine per run. Submit returns
@@ -247,4 +259,21 @@ free. The script uses only generated data and retains its files:
 cd studio
 python benchmark_parquet_http.py --data-dir ./new-http-run --rows 100000
 python benchmark_parquet_http.py --data-dir ./new-http-100m --rows 100000000
+```
+
+The version-2 formula path is also benchmarked through the actual HTTP
+worker: 100M physical rows × four integer columns, 100k-row dimension,
+2 threads / 512 MB buffer, exact per-row difference and contributing count
+in the same grouped aggregate. All 100 group totals and contributor counts
+match independent arithmetic, including deliberately missing amount values.
+On the same reported cloud CPU/RAM configuration, submit-to-result was
+**2.45 s**, registration 43.64 ms, checked recipe 2,330.77 ms, capture
+12.9 ms; peak process RSS 152.6 MiB including generation. Physical input
+generation 9.4967 s excluded. The benchmark is narrow synthetic Parquet,
+not a full-width scan or output materialization, and not a browser or
+low-spec laptop timing. [Measured log](../benchmarks/columnar/studio-formula-http-100m.jsonl).
+
+```sh
+cd studio
+python benchmark_parquet_http.py --data-dir ./new-formula-100m --rows 100000000 --difference
 ```

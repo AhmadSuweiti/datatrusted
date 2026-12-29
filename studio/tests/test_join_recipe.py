@@ -68,3 +68,77 @@ def test_recipe_group_cap_is_atomic(tmp_path):
             JoinRecipe.from_dict(recipe().to_dict()|{"max_groups":1}).run(e,l.id,r.id)
         assert set(e._datasets)==saved
         assert e.aggregate(l.id,sum_column="amount")["rows"]==[(2,2)]
+
+
+def difference_recipe():
+    from join_recipe import DifferenceRecipe
+    return DifferenceRecipe.from_dict({
+        "version":2,"kind":"join_difference","left_columns":["id","campaign","revenue_cents"],
+        "right_columns":["id","cost_cents"],"keys":["id"],"how":"left","cardinality":"one_to_one",
+        "group_by":["campaign"],"difference":{"left_column":"revenue_cents","right_column":"cost_cents","name":"profit_cents"},
+        "max_groups":100,
+    })
+
+
+def test_difference_recipe_exact_and_contribution(tmp_path):
+    from join_recipe import DifferenceRecipe, parse_recipe
+    from duckdb_wire import aggregate_wire
+    data=difference_recipe().to_dict()
+    spec=parse_recipe(json.loads(json.dumps(data)))
+    assert spec==difference_recipe() and isinstance(spec,DifferenceRecipe)
+    left=parquet(tmp_path,"revenue","""SELECT * FROM (VALUES
+      (1::BIGINT,'A',18446744073709551615::UBIGINT),(2,'A',15::UBIGINT),(3,'A',NULL::UBIGINT),
+      (4,'B',7::UBIGINT),(5,'C',3::UBIGINT),(6,'D',10::UBIGINT)) t(id,campaign,revenue_cents)""")
+    right=parquet(tmp_path,"cost","""SELECT * FROM (VALUES
+      (1::BIGINT,0::BIGINT),(2,20::BIGINT),(3,20::BIGINT),(4,NULL::BIGINT),(5,3::BIGINT)) t(id,cost_cents)""")
+    with ParquetEngine() as e:
+        l,r=e.register(left),e.register(right)
+        result=spec.run(e,l.id,r.id)
+        assert result["joined_rows"]==6 and result["join_check"]["unmatched_left"]==1
+        expected={("A",3,2,18446744073709551610),("B",1,0,None),("C",1,1,0),("D",1,0,None)}
+        assert set(result["result"]["rows"])==expected
+        wire=aggregate_wire(result["output_schema"],result["result"])
+        assert [f["role"] for f in wire["fields"]]==["group","count","contribution","sum"]
+        assert {tuple(row) for row in wire["rows"]}=={(g,rows,valid,None if total is None else str(total)) for g,rows,valid,total in expected}
+        rows=DifferenceRecipe.from_dict(data|{"group_by":["id"]}).run(e,l.id,r.id)["result"]["rows"]
+        assert (2,1,1,-5) in rows and (6,1,0,None) in rows
+        total=DifferenceRecipe.from_dict(data|{"group_by":[]}).run(e,l.id,r.id)["result"]["rows"]
+        assert total==[(6,3,18446744073709551610)]
+
+
+def test_difference_recipe_rejects_invalid_and_preserves_handles(tmp_path):
+    from join_recipe import DifferenceRecipe, parse_recipe
+    data=difference_recipe().to_dict()
+    for patch in ({"sum_column":"cost_cents"},{"version":True},{"kind":"join_aggregate"},
+                  {"difference":{"left_column":"cost_cents","right_column":"cost_cents","name":"profit"}},
+                  {"difference":{"left_column":"revenue_cents","right_column":"id","name":"profit"}},
+                  {"difference":{"left_column":"revenue_cents","right_column":"cost_cents","name":"CAMPAIGN"}},
+                  {"difference":{"left_column":"revenue_cents","right_column":"cost_cents","name":"contributing_rows"}},
+                  {"difference":{"left_column":"revenue_cents","right_column":"cost_cents","name":"profit","operator":"*"}},
+                  {"raw_sql":"select 1"}):
+        with pytest.raises(EngineError):parse_recipe(data|patch)
+    left=parquet(tmp_path,"revenue","SELECT 1::BIGINT id,'A' campaign,1.2::DOUBLE revenue_cents")
+    right=parquet(tmp_path,"cost","SELECT 1::BIGINT id,1::BIGINT cost_cents")
+    with ParquetEngine() as e:
+        l,r=e.register(left),e.register(right)
+        before=set(e._datasets)
+        with pytest.raises(EngineError,match="exact integer"):
+            difference_recipe().run(e,l.id,r.id)
+        assert set(e._datasets)==before
+
+
+def test_difference_widen_before_subtract_and_empty_result(tmp_path):
+    from join_recipe import DifferenceRecipe
+    from duckdb_wire import aggregate_wire
+    data=difference_recipe().to_dict()|{"group_by":[]}
+    left=parquet(tmp_path,"revenue","SELECT 1::BIGINT id,'A' campaign,18446744073709551615::UBIGINT revenue_cents")
+    right=parquet(tmp_path,"cost","SELECT 1::BIGINT id,(-9223372036854775808)::BIGINT cost_cents")
+    empty=parquet(tmp_path,"empty_cost","SELECT 2::BIGINT id,0::BIGINT cost_cents")
+    with ParquetEngine() as e:
+        l,r,n=e.register(left),e.register(right),e.register(empty)
+        result=DifferenceRecipe.from_dict(data).run(e,l.id,r.id)
+        expected=(2**64-1)-(-2**63)
+        assert result["result"]["rows"]==[(1,1,expected)]
+        assert aggregate_wire(result["output_schema"],result["result"])["rows"]==[[1,1,str(expected)]]
+        result=DifferenceRecipe.from_dict(data|{"how":"inner"}).run(e,l.id,n.id)
+        assert result["result"]["rows"]==[(0,0,None)]

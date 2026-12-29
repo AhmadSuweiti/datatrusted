@@ -182,3 +182,17 @@ def test_stale_schema_rechecked_before_run(service):
     assert blocked["status"]=="blocked" and blocked["result"] is None
     status,revised=req(port,"/api/parquet/schemas",{"left":"header_orders","right":"header_mapping"})
     assert status==200 and revised["header_mapping"]["fields"][0]["dtype"]=="VARCHAR"
+
+
+def test_formula_run_coverage_and_version_roundtrip(service):
+    from test_join_recipe import difference_recipe
+    manager,port=service
+    recipe=difference_recipe().to_dict()
+    run=wait(port,start(port,{"left":"formula_revenue","right":"formula_cost","recipe":recipe}))
+    assert run["status"]=="succeeded" and run["recipe"]==recipe
+    result=run["result"]
+    assert result["joined_rows"]==6 and result["join_check"]["unmatched_left"]==1
+    assert {tuple(row) for row in result["aggregate"]["rows"]}=={
+        ("A",3,2,"18446744073709551610"),("B",1,0,None),("C",1,1,"0"),("D",1,0,None)}
+    bad=recipe|{"difference":recipe["difference"]|{"name":"CAMPAIGN"}}
+    assert req(port,"/api/parquet/runs",{"left":"formula_revenue","right":"formula_cost","recipe":bad})[0]==400

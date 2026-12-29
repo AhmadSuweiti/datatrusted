@@ -78,6 +78,9 @@ class JoinRecipe:
 
     def run(self,engine:ParquetEngine,left_id:str,right_id:str):
         """Apply to two registered inputs; fail closed without leftover handles."""
+        return self._run(engine,left_id,right_id)
+
+    def _run(self,engine,left_id,right_id,difference=None):
         if not isinstance(engine,ParquetEngine):
             raise EngineError("Supply a registered ParquetEngine.")
         left,right=engine._get(left_id),engine._get(right_id)
@@ -88,6 +91,10 @@ class JoinRecipe:
             raise EngineError("Recipe group fields require exact scalar types.")
         if self.sum_column is not None and combined[self.sum_column] not in INTEGER_BOUNDS:
             raise EngineError("Recipe sum requires an exact integer column.")
+        if difference is not None:
+            if (lschema[difference.minuend] not in INTEGER_BOUNDS
+                    or rschema[difference.subtrahend] not in INTEGER_BOUNDS):
+                raise EngineError("Difference operands require exact integer columns.")
         # The engine is synchronous and single-session. Stage recipe handles
         # privately and remove only ones created by this run on any failure.
         before=set(engine._datasets)
@@ -95,8 +102,13 @@ class JoinRecipe:
             l=engine.project(left_id,self.left_columns)
             r=engine.project(right_id,self.right_columns)
             j,report=engine.join_with_report(l.id,r.id,self.keys,self.how,self.cardinality)
-            aggregate=engine.aggregate(j.id,group_by=self.group_by,
-                                       sum_column=self.sum_column,max_groups=self.max_groups)
+            if difference is None:
+                aggregate=engine.aggregate(j.id,group_by=self.group_by,
+                                           sum_column=self.sum_column,max_groups=self.max_groups)
+            else:
+                aggregate=engine.aggregate_difference(j.id,minuend=difference.minuend,
+                            subtrahend=difference.subtrahend,name=difference.name,
+                            group_by=self.group_by,max_groups=self.max_groups)
             return {"input_rows":[left.rows,right.rows],"projected_columns":[len(l.columns),len(r.columns)],
                     "output_columns":[n for n,_ in j.columns],"output_schema":j.columns,"joined_rows":j.rows,
                     "joined_dataset":j.id,"join_check":report,"result":aggregate}
@@ -104,3 +116,59 @@ class JoinRecipe:
             for ident in set(engine._datasets)-before:
                 del engine._datasets[ident]
             raise
+
+
+@dataclass(frozen=True)
+class DifferenceRecipe:
+    """Version 2: one same-unit left-minus-right integer formula, then sum.
+
+    The caller chooses same-unit operands. Right join keys are not permitted:
+    a left join keeps the left key for unmatched rows, not a right key value.
+    The output is a bounded aggregate, not a registered derived column.
+    """
+    join: JoinRecipe
+    minuend: str
+    subtrahend: str
+    name: str
+
+    def __post_init__(self):
+        if not isinstance(self.join,JoinRecipe) or self.join.sum_column is not None:
+            raise EngineError("Difference recipe needs a checked join without a separate sum.")
+        for n in (self.minuend,self.subtrahend,self.name):
+            _names([n],"formula field",1)
+        if self.minuend not in self.join.left_columns or self.subtrahend not in self.join.right_columns or self.subtrahend in self.join.keys:
+            raise EngineError("Choose projected left and non-key right integer fields.")
+        if self.name.casefold() in {"row_count","contributing_rows"} or any(self.name.casefold()==n.casefold() for n in self.join.left_columns+self.join.right_columns):
+            raise EngineError("Formula name must be distinct from projected fields.")
+
+    @property
+    def left_columns(self):
+        return self.join.left_columns
+
+    def to_dict(self):
+        payload=self.join.to_dict()
+        del payload["sum_column"]
+        payload.update(version=2,kind="join_difference",
+                       difference={"left_column":self.minuend,"right_column":self.subtrahend,"name":self.name})
+        return payload
+
+    @classmethod
+    def from_dict(cls,data):
+        if (not isinstance(data,dict) or type(data.get("version")) is not int
+                or data["version"]!=2 or data.get("kind")!="join_difference"
+                or "sum_column" in data or not isinstance(data.get("difference"),dict)
+                or set(data["difference"])!={"left_column","right_column","name"}):
+            raise EngineError("Unsupported or incomplete difference recipe version.")
+        base={k:v for k,v in data.items() if k!="difference"}
+        base.update(version=1,kind="join_aggregate",sum_column=None)
+        d=data["difference"]
+        return cls(JoinRecipe.from_dict(base),d["left_column"],d["right_column"],d["name"])
+
+    def run(self,engine,left_id,right_id):
+        return self.join._run(engine,left_id,right_id,self)
+
+
+def parse_recipe(data):
+    if isinstance(data,dict) and type(data.get("version")) is int and data["version"]==2:
+        return DifferenceRecipe.from_dict(data)
+    return JoinRecipe.from_dict(data)

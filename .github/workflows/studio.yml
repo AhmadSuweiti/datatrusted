@@ -46,6 +46,7 @@ jobs:
           python -m pytest tests/test_parquet_runs.py
           node tests/parquet_ui_smoke.mjs
           python benchmark_parquet_http.py --data-dir "${RUNNER_TEMP}/studio-http-bench" --rows 100000
+          python benchmark_parquet_http.py --data-dir "${RUNNER_TEMP}/studio-formula-bench" --rows 100000 --difference
       - name: Test with installed Chrome
         working-directory: studio
         run: |

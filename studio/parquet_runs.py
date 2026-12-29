@@ -91,6 +91,10 @@ def demo_catalog():
                        "SELECT 1::BIGINT AS campaign_id, "+", ".join(f"0::INTEGER AS feature_{i:04d}" for i in range(999))),
         "header_wrong_type":("Exact headers · incompatible mapping",
                              """SELECT * FROM (VALUES ('1','Amman'),('2','Irbid')) t(" Campaign ID ","مدينة")"""),
+        "formula_revenue":("Formula fixture · revenue",
+                          """SELECT * FROM (VALUES (1::BIGINT,'A',18446744073709551615::UBIGINT),(2,'A',15::UBIGINT),(3,'A',NULL::UBIGINT),(4,'B',7::UBIGINT),(5,'C',3::UBIGINT),(6,'D',10::UBIGINT)) t(id,campaign,revenue_cents)"""),
+        "formula_cost":("Formula fixture · costs",
+                       """SELECT * FROM (VALUES (1::BIGINT,0::BIGINT),(2,20::BIGINT),(3,20::BIGINT),(4,NULL::BIGINT),(5,3::BIGINT)) t(id,cost_cents)"""),
         "precision_campaigns":("Precision mapping · adjacent IDs",
              "SELECT * FROM (VALUES (9007199254740992::BIGINT,'A'),(9007199254740993::BIGINT,'B')) t(campaign_id,region)"),
     }
@@ -181,13 +185,13 @@ class RunManager:
 
     def start(self,payload):
         from duckdb_engine import EngineError
-        from join_recipe import JoinRecipe
+        from join_recipe import parse_recipe
         if not isinstance(payload,dict) or set(payload)!={"left","right","recipe"}:
             raise RunRequestError("Choose two catalog sources and a versioned recipe.")
         a,b=payload["left"],payload["right"]
         if not isinstance(a,str) or not isinstance(b,str) or a==b or a not in self.sources or b not in self.sources:
             raise RunRequestError("Choose two different configured catalog sources.")
-        try: spec=JoinRecipe.from_dict(payload["recipe"])
+        try: spec=parse_recipe(payload["recipe"])
         except EngineError as exc: raise RunRequestError(str(exc)) from None
         with self._lock:
             if self._closed: raise RunRequestError("Run service is closed.",503)

@@ -1,5 +1,7 @@
-type Recipe = {version:1;kind:"join_aggregate";left_columns:string[];right_columns:string[];keys:string[];
-  how:string;cardinality:string;group_by:string[];sum_column:string|null;max_groups:number};
+type RecipeBase = {left_columns:string[];right_columns:string[];keys:string[];
+  how:string;cardinality:string;group_by:string[];max_groups:number};
+type Recipe = RecipeBase & ({version:1;kind:"join_aggregate";sum_column:string|null} |
+ {version:2;kind:"join_difference";difference:{left_column:string;right_column:string;name:string}});
 type Field = {name:string;dtype:string;encoding:string;role?:string};
 type Cell = string|number|boolean|null|{non_finite:string};
 type Table = {fields:Field[];rows:Cell[][]};
@@ -16,11 +18,11 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag:K,text="",css="")=>{const
 const val=(id:string)=>$<HTMLInputElement|HTMLSelectElement>(id).value;
 const set=(id:string,v:string)=>{$<HTMLInputElement|HTMLSelectElement>(id).value=v;};
 type Column = {name:string;dtype:string};
-const pickerIds=["left-columns","right-columns","keys","group-by","sum-column"] as const;
+const pickerIds=["left-columns","right-columns","keys","group-by","sum-column","minuend","subtrahend"] as const;
 type Picker = typeof pickerIds[number];
-const selected:Record<Picker,string[]>={"left-columns":[],"right-columns":[],"keys":[],"group-by":[],"sum-column":[]};
+const selected:Record<Picker,string[]>={"left-columns":[],"right-columns":[],"keys":[],"group-by":[],"sum-column":[],"minuend":[],"subtrahend":[]};
 const names=(id:Picker)=>[...selected[id]];
-const limits:Record<Picker,number>={"left-columns":1024,"right-columns":1024,"keys":8,"group-by":8,"sum-column":1};
+const limits:Record<Picker,number>={"left-columns":1024,"right-columns":1024,"keys":8,"group-by":8,"sum-column":1,"minuend":1,"subtrahend":1};
 const integers=new Set(["TINYINT","SMALLINT","INTEGER","BIGINT","UTINYINT","USMALLINT","UINTEGER","UBIGINT"]);
 const exact=(c:Column)=>integers.has(c.dtype)||["VARCHAR","BOOLEAN"].includes(c.dtype);
 let schemas:Record<string,{fields:Column[]}>={};
@@ -32,6 +34,8 @@ function candidates(id:Picker):Column[]{
  if(id==="right-columns")return r;
  const lp=l.filter(c=>selected["left-columns"].includes(c.name)),rp=r.filter(c=>selected["right-columns"].includes(c.name));
  if(id==="keys")return lp.filter(c=>exact(c)&&rp.some(d=>d.name===c.name&&d.dtype===c.dtype));
+ if(id==="minuend")return lp.filter(c=>integers.has(c.dtype));
+ if(id==="subtrahend")return rp.filter(c=>integers.has(c.dtype)&&!selected.keys.includes(c.name));
  const output=[...lp,...rp.filter(c=>!lp.some(d=>d.name===c.name))];
  return output.filter(id==="sum-column"?c=>integers.has(c.dtype):exact);
 }
@@ -39,6 +43,7 @@ function schemaProblem():string{
  if(!schemaReady)return "Choose two sources and inspect their schemas.";
  if(val("left-source")===val("right-source"))return "Choose two different catalog sources.";
  for(const id of pickerIds){
+   if(val("calculation")==="difference"?id==="sum-column":id==="minuend"||id==="subtrahend")continue;
    const eligible=new Set(candidates(id).map(c=>c.name));
    const missing=selected[id].filter(n=>!eligible.has(n));
    if(missing.length)return id+": unavailable or incompatible "+missing.slice(0,5).map(n=>JSON.stringify(n)).join(", ")+(missing.length>5?" and "+(missing.length-5)+" more":"");
@@ -47,6 +52,11 @@ function schemaProblem():string{
  const left=selected["left-columns"].map(n=>n.toLowerCase()),right=selected["right-columns"].filter(n=>!selected.keys.includes(n));
  if(right.some(n=>left.includes(n.toLowerCase())))return "Projected payload names overlap; remove the duplicate non-key field.";
  if(left.length+right.length>1024)return "Projected output exceeds 1024 columns.";
+ if(val("calculation")==="difference"){
+   if(!selected.minuend.length||!selected.subtrahend.length)return "Choose one projected integer operand on each side (right operand cannot be a join key).";
+   const name=val("difference-name");
+   if(!name.trim()||Array.from(name).length>160||["row_count","contributing_rows",...left,...right.map(n=>n.toLowerCase())].includes(name.toLowerCase()))return "Choose a distinct calculation name, at most 160 characters.";
+ }
  return "";
 }
 function renderPicker(id:Picker){
@@ -67,6 +77,7 @@ function renderPicker(id:Picker){
  if(!matches.length)choices.append(el("small","No available matching columns.","help"));
 }
 function renderPickers(){
+ const difference=val("calculation")==="difference";$("difference-fields").hidden=!difference;$("sum-column").hidden=difference;
  for(const id of pickerIds)renderPicker(id);
  const problem=schemaProblem();
  $("schema-status").textContent=schemaReady?(problem||"Projections and typed key choices are compatible. Execution still verifies the files."):"Source schema is not ready.";
@@ -94,22 +105,34 @@ async function request<T>(path:string,body?:object):Promise<T>{
  const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Datatrusted-Studio":"1"},body:JSON.stringify(body)});
  const data=await r.json();if(!r.ok)throw new HttpError(r.status,data.error||"Request failed.");return data as T;
 }
-function readRecipe():Recipe{return {version:1,kind:"join_aggregate",left_columns:names("left-columns"),right_columns:names("right-columns"),
- keys:names("keys"),how:val("how"),cardinality:val("cardinality"),group_by:names("group-by"),sum_column:selected["sum-column"][0]??null,
- max_groups:Number(val("max-groups"))};}
+function readRecipe():Recipe{
+ const base:RecipeBase={left_columns:names("left-columns"),right_columns:names("right-columns"),
+ keys:names("keys"),how:val("how"),cardinality:val("cardinality"),group_by:names("group-by"),max_groups:Number(val("max-groups"))};
+ return val("calculation")==="difference"?{...base,version:2,kind:"join_difference",
+   difference:{left_column:selected.minuend[0]??"",right_column:selected.subtrahend[0]??"",name:val("difference-name")}}:
+   {...base,version:1,kind:"join_aggregate",sum_column:selected["sum-column"][0]??null};
+}
 function fillRecipe(r:Recipe){
  selected["left-columns"]=[...r.left_columns];selected["right-columns"]=[...r.right_columns];
- selected.keys=[...r.keys];selected["group-by"]=[...r.group_by];selected["sum-column"]=r.sum_column===null?[]:[r.sum_column];
+ selected.keys=[...r.keys];selected["group-by"]=[...r.group_by];
+ if(r.version===1){
+   set("calculation","sum");selected["sum-column"]=r.sum_column===null?[]:[r.sum_column];
+   selected.minuend=[];selected.subtrahend=[];set("difference-name","difference");
+ }else{
+   set("calculation","difference");selected["sum-column"]=[];
+   selected.minuend=[r.difference.left_column];selected.subtrahend=[r.difference.right_column];set("difference-name",r.difference.name);
+ }
  set("how",r.how);set("cardinality",r.cardinality);set("max-groups",String(r.max_groups));renderPickers();
 }
 function controls(flag:boolean){busy=flag;for(const n of $("large-form").querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLButtonElement>("input,select,button"))n.disabled=flag;renderPickers();}
 function table(target:string,data:Table){
  const root=$(target);root.replaceChildren();
  const table=el("table"),head=el("thead"),row=el("tr");
- for(const f of data.fields){const name=f.role==="count"?"Row count":f.role==="sum"?"Sum · "+f.name:f.name;const th=el("th",name);th.append(el("small",f.dtype+(f.encoding==="decimal_string"?" · exact":"")));row.append(th);}
+ for(const f of data.fields){const name=f.role==="count"?"Row count":f.role==="sum"?"Sum · "+f.name:f.role==="contribution"?"Contributing rows":f.name;const th=el("th",name);th.append(el("small",f.dtype+(f.encoding==="decimal_string"?" · exact":"")));row.append(th);}
  head.append(row);table.append(head);
- const body=el("tbody");
+ const body=el("tbody"),countIndex=data.fields.findIndex(f=>f.role==="count");
  for(const r of data.rows){const tr=el("tr");r.forEach((v,i)=>{
+   if(data.fields[i]?.role==="contribution"&&typeof v==="number"&&typeof r[countIndex]==="number"){const total=r[countIndex] as number;tr.append(el("td",fmt(v)+" of "+fmt(total),v<total?"status-error":""));return;}
    if(v===null){tr.append(el("td","NULL","null"));return;}
    if(typeof v==="object"){tr.append(el("td",v.non_finite,"cell-nonfinite"));return;}
    // Decimal-string cells are exact; never use Number() or locale rounding.
@@ -123,6 +146,13 @@ function result(r:Run){
  displayed=r.id;
  $("result-badge").textContent="Checked · "+fmt(v.aggregate.rows.length)+" groups";
  $("result-note").textContent=r.left+" → "+r.right+" · "+fmt(v.joined_rows)+" joined rows · Result from "+r.created_at;
+ const index=v.aggregate.fields.findIndex(f=>f.role==="contribution");
+ if(index>=0){
+   const contributed=v.aggregate.rows.reduce((a,r)=>a+(r[index] as number),0);
+   if(r.recipe?.version===2)$("result-note").textContent+=" · Sum of left "+JSON.stringify(r.recipe.difference.left_column)+" − right "+JSON.stringify(r.recipe.difference.right_column);
+   $("result-note").textContent+=" · "+fmt(contributed)+" of "+fmt(v.joined_rows)+" rows contributed. "+(contributed<v.joined_rows?"Partial formula coverage; unknown operands are excluded, not zero.":"Every joined row contributed.");
+   if(contributed<v.joined_rows)$("result-badge").textContent="Checked join · partial formula";
+ }else if(v.aggregate.fields.some(f=>f.role==="sum"))$("result-note").textContent+=" · v1 sum ignores NULL inputs; contribution count is not measured.";
  table("aggregate-table",v.aggregate);table("preview-table",v.left_preview);
  $("preview-note").textContent="Captured left input during this run. Unordered preview of selected columns; NULL differs from NaN/Infinity.";
 }
@@ -171,10 +201,9 @@ async function initialize(){
   await refresh();
   $("disabled").hidden=catalog.enabled;$("large-workspace").hidden=!catalog.enabled;
   if(!catalog.enabled)return;
-  $("demo-explanation").hidden=!catalog.demo;
+  $("demo-explanation").hidden=!catalog.demo;$("formula-demo").hidden=!catalog.demo;
   $("budget").textContent=fmt(catalog.budget.threads)+" threads · "+fmt(catalog.budget.memory_mb)+" MB engine buffer · "+fmt(catalog.budget.spill_mb)+" MB spill limit.";
-  $("refresh-schema").addEventListener("click",()=>void inspectSchemas());
-for(const id of ["left-source","right-source"]){$(id).replaceChildren();for(const source of catalog.sources){const option=el("option",source.name);option.value=source.id;$(id).append(option);}}
+  for(const id of ["left-source","right-source"]){$(id).replaceChildren();for(const source of catalog.sources){const option=el("option",source.name);option.value=source.id;$(id).append(option);}}
   if(catalog.sources[1])set("right-source",catalog.sources[1].id);
   if(catalog.default_recipe)fillRecipe(catalog.default_recipe);
   const last=catalog.runs.find(r=>r.status==="succeeded");if(last)result(await request<Run>("/api/parquet/runs/"+last.id));
@@ -196,16 +225,33 @@ $("load-file").addEventListener("change",e=>{const input=e.target as HTMLInputEl
  void(async()=>{try{
    if(file.size>2_100_000)throw Error("Recipe file exceeds 2.1 MB.");
    const data=JSON.parse(await file.text()) as Recipe;
-   const fields=["version","kind","left_columns","right_columns","keys","how","cardinality","group_by","sum_column","max_groups"];
-   if(!data||typeof data!=="object"||Object.keys(data).length!==fields.length||fields.some(k=>!Object.prototype.hasOwnProperty.call(data,k))||data.version!==1||data.kind!=="join_aggregate"||
-        ![data.left_columns,data.right_columns,data.keys,data.group_by].every(x=>Array.isArray(x)&&x.length<=1024&&x.every(n=>typeof n==="string"&&!!n.trim()&&Array.from(n).length<=160))||
+   const name=(n:unknown):n is string=>typeof n==="string"&&!!n.trim()&&Array.from(n).length<=160;
+   if(!data||typeof data!=="object"||!((data.version===1&&data.kind==="join_aggregate")||
+        (data.version===2&&data.kind==="join_difference")))throw Error("Unsupported recipe version.");
+   const fields=["version","kind","left_columns","right_columns","keys","how","cardinality","group_by","max_groups",data.version===1?"sum_column":"difference"];
+   if(Object.keys(data).length!==fields.length||fields.some(k=>!Object.prototype.hasOwnProperty.call(data,k))||
+        ![data.left_columns,data.right_columns,data.keys,data.group_by].every(x=>Array.isArray(x)&&x.length<=1024&&x.every(name))||
         !["left","inner"].includes(data.how)||!["one_to_one","many_to_one","one_to_many"].includes(data.cardinality)||
-        (data.sum_column!==null&&(typeof data.sum_column!=="string"||!data.sum_column.trim()||Array.from(data.sum_column).length>160))||data.keys.length>8||data.group_by.length>8||[data.left_columns,data.right_columns,data.keys,data.group_by].some(x=>new Set(x.map(n=>n.toLowerCase())).size!==x.length)||!Number.isInteger(data.max_groups)||data.max_groups<1||data.max_groups>1000)
+        (data.version===1&&data.sum_column!==null&&!name(data.sum_column))||
+        (data.version===2&&(!data.difference||typeof data.difference!=="object"||Object.keys(data.difference).length!==3||
+          ![data.difference.left_column,data.difference.right_column,data.difference.name].every(name)))||
+        data.keys.length>8||data.group_by.length>8||[data.left_columns,data.right_columns,data.keys,data.group_by].some(x=>new Set(x.map(n=>n.toLowerCase())).size!==x.length)||!Number.isInteger(data.max_groups)||data.max_groups<1||data.max_groups>1000)
       throw Error("Unsupported recipe file.");
    fillRecipe(data);note("Recipe loaded. Choose the catalog sources before running.");
  }catch(err){note(err instanceof Error?err.message:"Invalid recipe.",true);}finally{input.value="";}})();
 });
 window.addEventListener("pagehide",()=>{if(timer!==undefined)window.clearTimeout(timer);watching="";});
+$("formula-demo").addEventListener("click",()=>{
+ if(busy||!catalog?.demo)return;
+ set("left-source","formula_revenue");set("right-source","formula_cost");
+ for(const picker of pickerIds)set(picker+"-search","");
+ fillRecipe({version:2,kind:"join_difference",left_columns:["id","campaign","revenue_cents"],right_columns:["id","cost_cents"],
+  keys:["id"],how:"left",cardinality:"one_to_one",group_by:["campaign"],max_groups:100,
+  difference:{left_column:"revenue_cents",right_column:"cost_cents",name:"profit_cents"}});
+ void inspectSchemas();
+});
+$("calculation").addEventListener("change",()=>renderPickers());
+$("difference-name").addEventListener("input",()=>renderPickers());
 for(const id of pickerIds)$(id+"-search").addEventListener("input",()=>renderPicker(id));
 $("refresh-schema").addEventListener("click",()=>void inspectSchemas());
 for(const id of ["left-source","right-source"])$(id).addEventListener("change",()=>{for(const picker of pickerIds)set(picker+"-search","");void inspectSchemas();});

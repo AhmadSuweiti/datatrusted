@@ -23,9 +23,10 @@
     <div id="disabled" class="empty" hidden><h2>Enable the Parquet workspace</h2><p>Install the optional DuckDB dependency and restart Studio with <code>python server.py --parquet-demo</code> or a trusted local catalog.</p></div>
     <div id="large-workspace" hidden>
       <div class="columns">
-        <section class="card"><div class="eyebrow">RECIPE · VERSION 1</div><h2>Join and aggregate</h2>
+        <section class="card"><div class="eyebrow">CHECKED RECIPE</div><h2>Join and aggregate</h2>
           <p id="demo-explanation" class="help" hidden>Sample orders revenue by campaign. A duplicate campaign mapping could double-count revenue; checked joins refuse it before totals are published. The precision fixture uses intentionally extreme synthetic integers.</p>
           <form id="large-form">
+            <button class="button secondary" id="formula-demo" type="button" hidden>Try fictional profit formula</button>
             <div class="form-row"><label>Left source<select id="left-source"></select></label><label>Right source<select id="right-source"></select></label></div>
             <div class="schema-picker" id="left-columns"><label for="left-columns-search">Left columns</label><input id="left-columns-search" type="search" placeholder="Search exact columns"><div id="left-columns-choices" class="column-options"></div><div id="left-columns-selected" class="column-selected"></div></div>
             <div class="schema-picker" id="right-columns"><label for="right-columns-search">Right columns</label><input id="right-columns-search" type="search" placeholder="Search exact columns"><div id="right-columns-choices" class="column-options"></div><div id="right-columns-selected" class="column-selected"></div></div>
@@ -33,7 +34,14 @@
             <div class="form-row"><label>Join type<select id="how"><option value="left">Left</option><option value="inner">Inner</option></select></label>
               <label>Expected relationship<select id="cardinality"><option value="many_to_one">Many → one</option><option value="one_to_one">One → one</option><option value="one_to_many">One → many</option></select></label></div>
             <div class="schema-picker" id="group-by"><label for="group-by-search">Group by (optional)</label><input id="group-by-search" type="search" placeholder="Search exact columns"><div id="group-by-choices" class="column-options"></div><div id="group-by-selected" class="column-selected"></div></div>
+            <label>Calculation<select id="calculation"><option value="sum">Count / sum (v1)</option><option value="difference">Sum of left − right (v2)</option></select></label>
             <div class="schema-picker" id="sum-column"><label for="sum-column-search">Integer sum column (optional)</label><input id="sum-column-search" type="search" placeholder="Search exact columns"><div id="sum-column-choices" class="column-options"></div><div id="sum-column-selected" class="column-selected"></div></div>
+            <section id="difference-fields" hidden>
+              <p class="help">Choose two integer fields measured in the same unit (for example, cents). Unknown revenue or cost stays NULL, not zero. Results show contributing rows separately from joined rows.</p>
+              <div class="schema-picker" id="minuend"><label for="minuend-search">Left operand (revenue)</label><input id="minuend-search" type="search" placeholder="Search projected left integers"><div id="minuend-choices" class="column-options"></div><div id="minuend-selected" class="column-selected"></div></div>
+              <div class="schema-picker" id="subtrahend"><label for="subtrahend-search">Right operand (cost)</label><input id="subtrahend-search" type="search" placeholder="Search projected right integers"><div id="subtrahend-choices" class="column-options"></div><div id="subtrahend-selected" class="column-selected"></div></div>
+              <label>Calculation name<input id="difference-name" value="difference"></label>
+            </section>
             <button id="refresh-schema" class="button secondary" type="button">Refresh source schemas</button><p id="schema-status" class="help" role="status" aria-live="polite">Loading source schemas…</p><label>Maximum output groups<input id="max-groups" type="number" min="1" max="1000" value="100" required></label>
             <div class="form-row"><button class="button primary" id="run" type="submit" disabled>Run checked recipe</button><button class="button secondary" id="download" type="button">Save recipe JSON</button></div><button class="button secondary" id="load" type="button">Load recipe JSON</button><input type="file" id="load-file" accept=".json,application/json" hidden>
             <p class="help">Source files are configured when the local process starts. Choose typed columns from the selected source schemas. Selected names and order are preserved exactly; changing sources never silently rewrites a recipe. Metadata is advisory until the engine checks the actual files. No arbitrary SQL or browser file paths.</p>

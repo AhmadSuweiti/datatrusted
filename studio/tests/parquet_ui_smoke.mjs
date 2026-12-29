@@ -54,5 +54,16 @@ try{
  choose("left-columns","feature_0998");
  assert($("left-columns-selected").textContent.includes("feature_0998"));
  assert($("run").disabled);
+ $("formula-demo").click();
+ await until(()=>!$("run").disabled,"formula choices");
+ assert.equal($("calculation").value,"difference");
+ assert($("minuend-selected").textContent.includes("revenue_cents"));
+ assert($("subtrahend-selected").textContent.includes("cost_cents"));
+ kick();
+ await until(()=>$("result-note").textContent.includes("3 of 6 rows contributed")&&!$("run").disabled,"formula");
+ assert.deepEqual(rows(),[["A","3","2 of 3","18446744073709551610"],["B","1","0 of 1","NULL"],["C","1","1 of 1","0"],["D","1","0 of 1","NULL"]]);
+ assert($("result-badge").textContent.includes("partial formula"));
+ $("difference-name").value="CAMPAIGN";$("difference-name").dispatchEvent(new win.Event("input"));
+ assert($("run").disabled);
  console.log("Parquet DOM/API integration passed: actual checked run, blocked result preserved, exact keys/sums and nonfinite/null.");
 }finally{dom?.window.close();server.kill();}

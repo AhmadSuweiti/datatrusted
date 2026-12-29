@@ -91,17 +91,27 @@ def aggregate_wire(columns, aggregate):
     fields=[_field(n,t)|{"role":"group"} for n,t in zip(names,types)]
     fields.append({"name":"row_count","dtype":"BIGINT","encoding":"bounded_count","role":"count"})
     summed=aggregate["sum_column"]
+    contribution = aggregate.get("contributing_count") is True
+    if contribution:
+        if summed is None:
+            raise EngineError("Formula coverage requires a sum.")
+        fields.append({"name":"contributing_rows","dtype":"BIGINT","encoding":"bounded_count","role":"contribution"})
     if summed is not None:
         fields.append(_field(summed,"HUGEINT")|{"role":"sum"})
     rows=[]
     for row in aggregate["rows"]:
         n=len(types)
-        if len(row)!=n+1+(summed is not None):
+        if len(row)!=n+1+contribution+(summed is not None):
             raise EngineError("Aggregate shape does not match wire schema.")
         count=row[n]
         if type(count) is not int or not 0<=count<=1_000_000_000:
             raise EngineError("Aggregate count is outside the supported bound.")
         serialized=_rows([row[:n]],types)[0]+[count]
+        if contribution:
+            contributed=row[n+1]
+            if type(contributed) is not int or not 0<=contributed<=count or (contributed==0)!=(row[-1] is None):
+                raise EngineError("Invalid formula contribution count.")
+            serialized.append(contributed)
         if summed is not None:
             serialized.append(_cell(row[-1],"HUGEINT"))
         rows.append(serialized)
