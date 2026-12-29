@@ -1,0 +1,1 @@
+{"columns_per_side": 1000, "groups": 100, "input_bytes": 1074814441, "joined_rows": 1000000, "kind": "complete", "memory_limit_mb": 512, "partitions": 10, "peak_rss_mib": 124.6, "physical": true, "rows_per_side": 1000000, "seconds_including_registration_range_preflight_join_reduce": 9.8193, "spill_limit_mb": 1024, "threads": 2, "verified": true}

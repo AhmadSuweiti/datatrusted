@@ -1,0 +1,21 @@
+{"kind": "generated", "side": "left", "rows": 100000, "bytes": 53769378}
+{"kind": "generated", "side": "left", "rows": 200000, "bytes": 53761325}
+{"kind": "generated", "side": "left", "rows": 300000, "bytes": 53760832}
+{"kind": "generated", "side": "left", "rows": 400000, "bytes": 53760732}
+{"kind": "generated", "side": "left", "rows": 500000, "bytes": 53761899}
+{"kind": "generated", "side": "left", "rows": 600000, "bytes": 53762455}
+{"kind": "generated", "side": "left", "rows": 700000, "bytes": 53760918}
+{"kind": "generated", "side": "left", "rows": 800000, "bytes": 53759163}
+{"kind": "generated", "side": "left", "rows": 900000, "bytes": 53763874}
+{"kind": "generated", "side": "left", "rows": 1000000, "bytes": 53760627}
+{"kind": "generated", "side": "right", "rows": 100000, "bytes": 53719400}
+{"kind": "generated", "side": "right", "rows": 200000, "bytes": 53717382}
+{"kind": "generated", "side": "right", "rows": 300000, "bytes": 53719118}
+{"kind": "generated", "side": "right", "rows": 400000, "bytes": 53718702}
+{"kind": "generated", "side": "right", "rows": 500000, "bytes": 53720499}
+{"kind": "generated", "side": "right", "rows": 600000, "bytes": 53720134}
+{"kind": "generated", "side": "right", "rows": 700000, "bytes": 53720376}
+{"kind": "generated", "side": "right", "rows": 800000, "bytes": 53721685}
+{"kind": "generated", "side": "right", "rows": 900000, "bytes": 53716818}
+{"kind": "generated", "side": "right", "rows": 1000000, "bytes": 53719124}
+{"bytes_per_table": {"left": 537621203, "right": 537193238}, "columns_per_table": 1000, "combined_process_peak_rss_mib": 702.7, "files_per_table": 10, "generation_buffer_mb": 768, "generation_s": 110.4995, "groups": 100, "joined_rows": 1000000, "kind": "complete", "physical": true, "query_engine_buffer_mb": 512, "recipe_checked_join_and_group_s": [1.547, 1.6207, 1.493], "registration_s": 3.2064, "rows_per_table": 1000000, "threads": 2, "verified": true}
