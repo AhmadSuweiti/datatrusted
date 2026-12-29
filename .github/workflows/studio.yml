@@ -42,8 +42,8 @@ jobs:
       - name: Optional Parquet run manager and UI
         working-directory: studio
         run: |
-          python -m pip install 'duckdb==2.0.1'
-          python -m pytest tests/test_parquet_runs.py
+          python -m pip install 'duckdb==2.0.1' 'pyarrow==27.0.0'
+          python -m pytest tests/test_parquet_runs.py tests/test_taxi_trial.py
           node tests/parquet_ui_smoke.mjs
           python benchmark_parquet_http.py --data-dir "${RUNNER_TEMP}/studio-http-bench" --rows 100000
           python benchmark_parquet_http.py --data-dir "${RUNNER_TEMP}/studio-formula-bench" --rows 100000 --difference

@@ -277,3 +277,73 @@ low-spec laptop timing. [Measured log](../benchmarks/columnar/studio-formula-htt
 cd studio
 python benchmark_parquet_http.py --data-dir ./new-formula-100m --rows 100000000 --difference
 ```
+
+### Public-data acceptance example: NYC TLC pickup zones
+
+The [NYC TLC public trip data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page)
+includes monthly trip Parquet and an official zone lookup. This example
+counts records in the fixed January 2024 Yellow Taxi **file**, not trips
+validated to have occurred during January. TLC does not guarantee source
+accuracy; a successful join checks data shape and key relationships, not
+the accuracy of the original trip records.
+
+Download [the January 2024 Parquet](https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet)
+and [the zone lookup CSV](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv)
+to a directory of your choice. The benchmark requires optional PyArrow
+only for the independent reference and preparation; it is not a Datatrusted
+core dependency. No external data download takes place inside Studio or CI.
+
+```sh
+cd studio
+python -m pip install 'duckdb==2.0.1' 'pyarrow==27.0.0'
+python benchmark_taxi_http.py \
+  --trips ./yellow_tripdata_2024-01.parquet \
+  --zones ./taxi_zone_lookup.csv \
+  --data-dir ./new-taxi-trial
+```
+
+This accurately describes a limitation of the current preview: the raw
+19-column source includes unsupported timestamp fields; registration
+rejects it before a recipe can project the pickup key. Also,
+`PULocationID` and `LocationID` are differently named keys. The example
+explicitly prepares a single integer pickup-key Parquet with the name
+`zone_id` and a separate two-column zone lookup with the same int32 key
+and literal borough text. No float arithmetic or zero-filling. The
+directory retains the two prepared inputs, a duplicate lookup control,
+a catalog and a version-1 recipe; users can inspect and reuse those.
+To open it in the visual workspace after the benchmark:
+
+```sh
+python server.py --parquet-catalog ./new-taxi-trial/catalog.json
+```
+
+Visit the local Parquet workspace, choose **TLC pickup keys** and
+**Official zone lookup**, and load `new-taxi-trial/recipe.json`.
+Running the **Duplicate zone control** instead must be blocked.
+
+Measured on December 29, 2026 using the same reported cloud Xeon 8573C
+host, 2 DuckDB threads and 512 MB buffer (not a process cap):
+
+- Source file: 2,964,624 records, 19 columns, 49,961,641 bytes. Lookup:
+  265 rows, 12,331 bytes. Both SHA-256 digests and source types are in
+  the [measured log](../benchmarks/columnar/nyc-tlc-2024-01-http.jsonl).
+- Independent Arrow batches + Python dictionary/Counter reference:
+  1.04616 s. Preparation: 0.2273 s; prepared pickup key file
+  2,134,536 bytes, lookup 1,661 bytes. Download and SHA hashing timings
+  not measured and not included in the HTTP benchmark.
+- Real checked left many-to-one recipe, **0.4652 s** HTTP submit-to-result
+  (0.275 s checked recipe time); all 2,964,624 input rows matched exactly,
+  with zero unmatched pickup rows and five unused lookup rows.
+- The eight output groups match the independent reference. Counts include
+  2,646,948 Manhattan, 273,128 Queens, 25,258 Brooklyn, 6,905 Bronx,
+  295 EWR, 72 Staten Island, **10,360 Unknown** and **1,658 N/A**.
+  Literal `Unknown` and `N/A` are actual lookup labels, not join failures.
+- Duplicate-zone control was blocked in 0.13988 s; prior result
+  unchanged. Peak process RSS 199.4 MiB includes reference, preparation
+  and server. This is a projected prepared public-data trial, not a
+  direct unmodified raw-file join, browser rendering test, full-table
+  audit, cold-cache result, or low-spec laptop performance guarantee.
+
+The test suite additionally uses tiny local Parquet/CSV fixtures to
+prove that a genuine unmatched key is grouped separately from literal
+`Unknown` and `N/A` labels. No upstream datasets are committed.
