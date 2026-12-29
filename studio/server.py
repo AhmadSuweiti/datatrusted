@@ -8,20 +8,31 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from engine import MAX_CSV_BYTES, StudioError, Workspace
+from parquet_runs import RunManager, RunRequestError, demo_catalog, load_catalog
 
 DIST = Path(__file__).resolve().parent / "dist"
 MAX_REQUEST_BYTES = MAX_CSV_BYTES + 1_000_000
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/parquet": ("parquet.html", "text/html; charset=utf-8"),
+    "/parquet.js": ("parquet.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 
 
 class StudioServer(HTTPServer):
-    def __init__(self, port, workspace=None):
+    def __init__(self, port, workspace=None, runs=None):
+        self.runs = runs
         super().__init__(("127.0.0.1", port), StudioHandler)
         self.workspace = workspace or Workspace()
+
+    def server_close(self):
+        try:
+            super().server_close()
+        finally:
+            if self.runs is not None:
+                self.runs.close()
 
     @property
     def hosts(self):
@@ -69,7 +80,17 @@ class StudioHandler(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         path = urlsplit(self.path).path
-        if path == "/api/state":
+        if path == "/api/parquet":
+            self.json(200,self.server.runs.catalog() if self.server.runs else {"enabled":False})
+        elif path.startswith("/api/parquet/runs/"):
+            if not self.server.runs:
+                self.json(404,{"error":"Parquet recipes are not enabled."})
+            else:
+                try:
+                    self.json(200,self.server.runs.get(path.removeprefix("/api/parquet/runs/")))
+                except RunRequestError as exc:
+                    self.json(exc.status,{"error":str(exc)})
+        elif path == "/api/state":
             self.json(200, self.server.workspace.state())
         elif path.startswith("/api/preview/"):
             try:
@@ -108,6 +129,18 @@ class StudioHandler(BaseHTTPRequestHandler):
                 raise StudioError("Expected a JSON object.")
             path = urlsplit(self.path).path
             state = self.server.workspace
+            if path == "/api/parquet/runs":
+                if not self.server.runs:
+                    self.json(404,{"error":"Parquet recipes are not enabled."})
+                else:
+                    try:
+                        self.json(202,self.server.runs.start(payload))
+                    except RunRequestError as exc:
+                        self.json(exc.status,{"error":str(exc)})
+                return
+            if self.server.runs and self.server.runs.active():
+                self.json(409,{"error":"Wait for the active Parquet recipe before changing the CSV workspace."})
+                return
             if path == "/api/demo":
                 result = state.demo()
             elif path == "/api/reset":
@@ -139,10 +172,34 @@ class StudioHandler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument("--parquet-demo",action="store_true",help="Enable fictional local Parquet recipe demo")
+    group.add_argument("--parquet-catalog",type=Path,help="Explicit trusted local Parquet catalog JSON")
+    parser.add_argument("--parquet-max-rows",type=int,default=200_000_000)
     args = parser.parse_args()
     if not (DIST / "index.html").exists():
         parser.error("Build the UI first: cd studio && npm ci && npm run build")
-    with StudioServer(args.port) as server:
+    runs=None
+    if args.parquet_demo or args.parquet_catalog:
+        owner=None
+        try:
+            if args.parquet_demo:
+                sources,owner=demo_catalog()
+            else:
+                sources=load_catalog(args.parquet_catalog)
+            runs=RunManager(sources,demo=args.parquet_demo,owner=owner,max_rows=args.parquet_max_rows)
+        except ImportError:
+            if owner: owner.cleanup()
+            parser.error("Install duckdb==2.0.1 to enable Parquet recipes.")
+        except (OSError,ValueError):
+            if owner: owner.cleanup()
+            parser.error("Could not configure local Parquet sources or row limit.")
+    try:
+        server=StudioServer(args.port,runs=runs)
+    except OSError:
+        if runs: runs.close()
+        raise
+    with server:
         print(f"Datatrusted Studio: http://127.0.0.1:{server.server_port}")
         print("Local in-memory workspace. Stop the process to clear it.")
         try:

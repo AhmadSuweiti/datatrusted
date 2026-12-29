@@ -1,0 +1,87 @@
+"""Actual Chrome: optional local recipe UI over the real engine and HTTP."""
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.request import ProxyHandler, build_opener
+
+from playwright.sync_api import sync_playwright, expect
+
+STUDIO=Path(__file__).resolve().parents[1]
+
+
+def main():
+    python,chromium=sys.argv[1:3]
+    port=int(sys.argv[3]) if len(sys.argv)>3 else 18771
+    screenshot=Path(sys.argv[4]) if len(sys.argv)>4 else None
+    width=int(sys.argv[5]) if len(sys.argv)>5 else 1440
+    height=int(sys.argv[6]) if len(sys.argv)>6 else 1080
+    base=f"http://127.0.0.1:{port}"
+    process=subprocess.Popen([python,str(STUDIO/"server.py"),"--port",str(port),"--parquet-demo"],cwd=STUDIO)
+    try:
+        opener=build_opener(ProxyHandler({}))
+        for _ in range(100):
+            try:
+                with opener.open(base+"/api/parquet",timeout=.3) as response:
+                    assert json.load(response)["enabled"];break
+            except OSError:
+                if process.poll() is not None:raise RuntimeError("Studio exited")
+                time.sleep(.1)
+        else:raise RuntimeError("Studio did not start")
+        with sync_playwright() as p:
+            browser=p.chromium.launch(channel="chrome",headless=True) if chromium=="chrome" else p.chromium.launch(executable_path=chromium,headless=True)
+            print(f"Browser {browser.version}; viewport {width}x{height}",flush=True)
+            page=browser.new_page(viewport={"width":width,"height":height},accept_downloads=True)
+            errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+            page.goto(base)
+            page.get_by_role("link",name="Parquet recipes").click()
+            expect(page.get_by_role("heading",name="Run with confidence.")).to_be_visible()
+            expect(page.locator("#left-source")).to_have_value("orders")
+            expect(page.locator("#right-source")).to_have_value("campaigns")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+            page.locator("#run").click()
+            expect(page.locator("#run-status strong")).to_have_text("Succeeded",timeout=15000)
+            expect(page.locator("#result-badge")).to_have_text("Checked · 2 groups")
+            rows=page.locator("#aggregate-table tbody tr").all()
+            assert {tuple(row.locator("td").all_text_contents()) for row in rows}=={
+                ("101","North","2","19500"),("102","South","2","7500")}
+            expect(page.locator("#run")).to_be_enabled()
+            if screenshot:page.screenshot(path=screenshot,full_page=True)
+            page.locator("#right-source").select_option("duplicates")
+            page.locator("#run").click()
+            expect(page.locator("#run-status strong")).to_have_text("Blocked",timeout=15000)
+            expect(page.locator("#run-evidence")).to_contain_text("No result from this attempt")
+            assert {tuple(row.locator("td").all_text_contents()) for row in page.locator("#aggregate-table tbody tr").all()}=={
+                ("101","North","2","19500"),("102","South","2","7500")}
+            expect(page.locator("#run")).to_be_enabled()
+            page.locator("#left-source").select_option("precision_orders")
+            page.locator("#right-source").select_option("precision_campaigns")
+            page.locator("#run").click()
+            expect(page.locator("#run-status strong")).to_have_text("Succeeded",timeout=15000)
+            expect(page.locator("#result-note")).to_contain_text("Precision fixture")
+            rows=page.locator("#aggregate-table tbody tr").all()
+            assert {tuple(row.locator("td").all_text_contents()) for row in rows}=={
+                ("9007199254740992","A","2","9223372036854775809"),("9007199254740993","B","2","3")}
+            texts=page.locator("#preview-table tbody td").all_text_contents()
+            assert {"NaN","Infinity","-Infinity","NULL"}<=set(texts)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+            expect(page.locator("#run")).to_be_enabled()
+            with page.expect_download() as download:
+                page.locator("#download").click()
+            saved=json.loads(download.value.path().read_text())
+            assert saved["version"]==1 and saved["kind"]=="join_aggregate" and saved["sum_column"]=="amount_cents"
+            page.locator("#sum-column").fill("")
+            page.locator("#load-file").set_input_files({"name":"saved.json","mimeType":"application/json","buffer":json.dumps(saved).encode()})
+            expect(page.locator("#sum-column")).to_have_value("amount_cents")
+            expect(page.locator("#notice")).to_contain_text("Recipe loaded")
+            if screenshot:page.screenshot(path=screenshot.with_name(screenshot.stem+"-precision.png"),full_page=True)
+            assert not errors,errors
+            browser.close()
+        print("Parquet browser smoke passed: actual checked aggregate, blocked rerun preserves result, exact wide IDs/sum, nonfinite/null, save/load recipe.")
+    finally:
+        process.terminate();process.wait(timeout=5)
+
+
+if __name__=="__main__":
+    main()

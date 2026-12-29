@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Datatrusted Studio · Parquet recipes</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-icon">dt.</span><span>datatrusted <strong>studio</strong></span><span class="prototype">PREVIEW</span></div>
+  <div class="local"><span class="dot"></span> Local workspace</div>
+</header>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="eyebrow">WORKSPACE</div><h2>Parquet recipes</h2>
+    <p>Prepare larger local datasets without loading a full DataFrame into memory.</p>
+    <nav class="actions"><a class="button secondary" href="/">CSV workbench</a><a class="button secondary" href="/parquet" aria-current="page">Parquet recipes</a></nav>
+    <div class="section-label"><span>RUN HISTORY</span></div>
+    <nav id="history" class="datasets" aria-label="Recipe history"></nav>
+    <div class="sidebar-footer"><p id="budget">Optional DuckDB engine · one active run.</p></div>
+  </aside>
+  <main>
+    <section class="hero"><div class="eyebrow">CHECKED PIPELINES</div><h1>Run with confidence.</h1>
+      <p>Project the columns you need, check join integrity, then calculate trusted grouped totals.</p></section>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <div id="disabled" class="empty" hidden><h2>Enable the Parquet workspace</h2><p>Install the optional DuckDB dependency and restart Studio with <code>python server.py --parquet-demo</code> or a trusted local catalog.</p></div>
+    <div id="large-workspace" hidden>
+      <div class="columns">
+        <section class="card"><div class="eyebrow">RECIPE · VERSION 1</div><h2>Join and aggregate</h2>
+          <p id="demo-explanation" class="help" hidden>Sample orders revenue by campaign. A duplicate campaign mapping could double-count revenue; checked joins refuse it before totals are published. The precision fixture uses intentionally extreme synthetic integers.</p>
+          <form id="large-form">
+            <div class="form-row"><label>Left source<select id="left-source"></select></label><label>Right source<select id="right-source"></select></label></div>
+            <label>Left columns (comma-separated)<input id="left-columns" required></label>
+            <label>Right columns (comma-separated)<input id="right-columns" required></label>
+            <label>Shared join keys (comma-separated)<input id="keys" required></label>
+            <div class="form-row"><label>Join type<select id="how"><option value="left">Left</option><option value="inner">Inner</option></select></label>
+              <label>Expected relationship<select id="cardinality"><option value="many_to_one">Many → one</option><option value="one_to_one">One → one</option><option value="one_to_many">One → many</option></select></label></div>
+            <label>Group by (comma-separated; blank for one total)<input id="group-by"></label>
+            <label>Integer sum column (optional)<input id="sum-column"></label>
+            <label>Maximum output groups<input id="max-groups" type="number" min="1" max="1000" value="100" required></label>
+            <div class="form-row"><button class="button primary" id="run" type="submit">Run checked recipe</button><button class="button secondary" id="download" type="button">Save recipe JSON</button></div><button class="button secondary" id="load" type="button">Load recipe JSON</button><input type="file" id="load-file" accept=".json,application/json" hidden>
+            <p class="help">Source files are configured when the local process starts. Edit the recipe by exact column name (comma-separated fields cannot themselves contain commas). No arbitrary SQL or browser file paths.</p>
+          </form>
+        </section>
+        <section class="card"><div class="eyebrow">RUN STATUS</div><h2>Execution</h2>
+          <div id="run-status" class="audit-status" role="status" aria-live="polite"><strong>No run yet</strong><small>Results appear after checks succeed.</small></div>
+          <div id="run-evidence"></div>
+          <p class="help">This preview reports real phases and measured times, not estimated percentages. No cancellation or scheduling yet.</p>
+        </section>
+      </div>
+      <section class="card result-card"><div class="card-title"><div><div class="eyebrow">VERIFIED AGGREGATE</div><h2>Grouped result</h2></div><span id="result-badge" class="badge">No result</span></div><p id="result-note" class="help">A successful checked run is required.</p><div id="aggregate-table" class="table-wrap"></div></section>
+      <section class="card result-card"><div class="eyebrow">INPUT SNAPSHOT</div><h2>Left input preview</h2><p id="preview-note" class="help">Bounded unordered preview captured during a successful run, not a materialized joined dataset.</p><div id="preview-table" class="table-wrap"></div></section>
+    </div>
+    <footer>Local optional engine · No full joined output or full-table audit · Results are retained only in this process.</footer>
+  </main>
+</div>
+<script type="module" src="/parquet.js"></script>
+</body>
+</html>

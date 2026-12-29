@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "kind": "join_aggregate",
+  "left_columns": ["id", "amount"],
+  "right_columns": ["id", "region"],
+  "keys": ["id"],
+  "how": "inner",
+  "cardinality": "one_to_one",
+  "group_by": ["region"],
+  "sum_column": "amount",
+  "max_groups": 100
+}

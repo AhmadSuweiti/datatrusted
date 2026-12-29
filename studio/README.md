@@ -138,3 +138,73 @@ working prototype.
 - run logs and validation events, optional ML experiments and evaluation,
   live runs, drift monitoring, and agent guardrails. Keep the deterministic
   data gate distinct from advisory advice and any future model leaderboard.
+
+## Optional larger-data Parquet recipes
+
+The CSV workbench remains independent of DuckDB. To try the separate
+**Parquet recipes** view connected to the optional engine:
+
+```sh
+# From studio/ after building the UI and installing the core checkout
+python -m pip install duckdb==2.0.1
+python server.py --parquet-demo
+```
+
+Open `http://127.0.0.1:8765/parquet`. This generates small fictional
+Parquet files in a private temporary directory. Choose the orders and
+unique campaign mapping, run the checked recipe and inspect exact
+grouped revenue cents. The deliberately duplicated mapping is refused
+rather than inflating totals. The precision fixtures contain deliberately
+extreme synthetic integer values to prove exact browser display.
+
+To work with your own **trusted local Parquet** files, create a catalog
+JSON on the computer running Studio. Paths are relative to the catalog
+directory (or explicit absolute local paths); provide each partition
+filename rather than a wildcard. Only use non-sensitive data for this
+single-user local preview.
+
+```json
+{
+  "sources": [
+    {"id": "orders", "name": "Orders", "files": ["orders-0.parquet", "orders-1.parquet"]},
+    {"id": "customers", "name": "Customers", "files": ["customers.parquet"]}
+  ]
+}
+```
+
+```sh
+python server.py --parquet-catalog ./catalog.json --parquet-max-rows 200000000
+```
+
+The browser chooses catalog **IDs** only. It cannot pass a filesystem
+path, discover files, run arbitrary SQL, or access external sources.
+Choose exact shared join keys, projected columns, expected cardinality,
+and optional group and integer sum fields. Column lists use commas as
+separators (use the Python API for literal column names containing commas).
+Save or load a version-1 recipe JSON; a recipe contains structured choices,
+not file paths or bindings. The UI asks the user to pick sources again.
+
+One background worker owns a fresh DuckDB engine per run. Submit returns
+a run ID promptly; polling shows actual registration, checked-recipe and
+capture phases. A second run is refused while active (CSV workspace
+mutations also wait). No estimated progress percentages or cancellation
+are implemented. The default resource budget is two threads, 512 MB
+DuckDB buffer limit and 1 GB private spill cap; these are engine settings,
+not a hard process memory cap. A configured row ceiling of up to 1B can
+be chosen explicitly, but arbitrary large queries may still fail resource
+checks. Normal checked join/aggregation only; the explicit range-partition
+runner remains a Python API, not an automatic partition planner or a
+browser feature.
+
+Successful runs capture the bounded typed aggregate and unordered left
+input preview during execution and close the engine. Wide integer keys
+and sums stay decimal strings across JSON and Chrome; genuine nulls and
+non-finite floats display differently. A failed or blocked attempt does
+not overwrite a retained earlier successful result. Old history is evicted at the cap. Registration, actual checked
+recipe and capture timings are separate. Local history retains at most
+12 runs and a 1 MB result cap per run, only until process exit. No full
+joined data, persisted output, scheduler, full data audit or ML training
+is implemented in this view. Graceful shutdown waits for any in-flight
+worker. The generated and physical benchmark results in
+[DUCKDB.md](DUCKDB.md) describe particular projected workloads, not an
+arbitrary high-dimensional browser SLA.

@@ -1,0 +1,5 @@
+{"size": 100000, "fact_mib": 0.62, "dimension_mib": 0.24, "fact_generation_s": 0.028, "dimension_generation_s": 0.008}
+{"elapsed_s": 0.03156, "summary": {"left_rows": 100000, "right_rows": 100000, "left_null_keys": 0, "right_null_keys": 0, "left_duplicate_key_groups": 26424, "right_duplicate_key_groups": 0, "unmatched_left_rows": 0, "unmatched_right_rows": 36769, "predicted_inner_rows": 100000}}
+{"elapsed_s": 0.02857, "summary": {"left_rows": 100000, "right_rows": 100000, "left_null_keys": 0, "right_null_keys": 0, "left_duplicate_key_groups": 26424, "right_duplicate_key_groups": 0, "unmatched_left_rows": 0, "unmatched_right_rows": 36769, "predicted_inner_rows": 100000}}
+{"elapsed_s": 0.01634, "summary": {"left_rows": 100000, "right_rows": 100000, "left_null_keys": 0, "right_null_keys": 0, "left_duplicate_key_groups": 26424, "right_duplicate_key_groups": 0, "unmatched_left_rows": 0, "unmatched_right_rows": 36769, "predicted_inner_rows": 100000}}
+{"actual_join_rows": 100000, "prediction_matches": true}
