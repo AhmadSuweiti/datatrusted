@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -123,6 +124,8 @@ DEMO_RECIPE={
 class RunManager:
     def __init__(self,sources,*,demo=False,owner=None,max_rows=200_000_000):
         from duckdb_engine import _int
+        import duckdb
+        self.engine_version=duckdb.__version__
         self.max_rows=_int(max_rows,"max_rows",1,1_000_000_000)
         self.sources={s.id:s for s in sources}
         self.demo=demo
@@ -152,6 +155,56 @@ class RunManager:
             if ident not in self._runs:
                 raise RunRequestError("Run not found or expired from local history.",404)
             return dict(self._runs[ident])
+
+    def _terminal_run(self,ident):
+        run=self.get(ident)
+        if run["status"] not in TERMINAL:
+            raise RunRequestError("Wait for this run to finish.",409)
+        return run
+
+    def executed_recipe(self,ident):
+        """Local recipe definition only; field names may be sensitive."""
+        return deepcopy(self._terminal_run(ident)["recipe"])
+
+    def summary(self,ident):
+        """Bounded, run-ID-specific, count-only evidence; no labels or cells.
+
+        Explicit allowlist independent of recipe version. An unsuccessful
+        attempt has no captured evidence; never copy another run's counts.
+        This is not a source identity, full audit, signature or replay proof.
+        """
+        r=self._terminal_run(ident)
+        result=r["result"] if r["status"]=="succeeded" else None
+        evidence=None
+        timings={"worker_elapsed_ms":r["elapsed_ms"]}
+        if result is not None:
+            check=result["join_check"]
+            # The engine owns these bounded, exact counts; do not expose
+            # free-text messages, group keys/values, headers, or any preview.
+            allowed_keys=("allowed","rows","unmatched_left","unmatched_right",
+                          "left_duplicates","right_duplicates","null_left","null_right",
+                          "many_to_many_keys","output_columns")
+            aggregate=result["aggregate"]
+            contribution_index=next((i for i,f in enumerate(aggregate["fields"])
+                                     if f["role"]=="contribution"),None)
+            contribution=(sum(row[contribution_index] for row in aggregate["rows"])
+                          if contribution_index is not None else None)
+            evidence={"input_rows":list(result["input_rows"]),
+                      "input_columns":list(result["input_columns"]),
+                      "projected_columns":list(result["projected_columns"]),
+                      "joined_rows":result["joined_rows"],
+                      "join_check":{k:check[k] for k in allowed_keys},
+                      "aggregate":{"groups":len(aggregate["rows"]),"exact":aggregate["exact"],
+                                   "contributing_rows":contribution}}
+            timings.update(registration_ms=result["registration_ms"],
+                           recipe_ms=result["recipe_ms"],capture_ms=result["capture_ms"])
+        return {"summary_version":1,"kind":"datatrusted_studio_run_summary",
+                "run_id":r["id"],"outcome":r["status"],
+                "created_at":r["created_at"],"started_at":r["started_at"],"completed_at":r["completed_at"],
+                "engine":{"name":"duckdb","version":self.engine_version,
+                          "budget":{"threads":2,"memory_mb":512,"spill_mb":1024,"max_rows":self.max_rows}},
+                "recipe_version":r["recipe"]["version"],"result_published":result is not None,
+                "timings_ms":timings,"evidence":evidence}
 
     def schemas(self,payload):
         """Bounded metadata for two configured sources; never a run approval."""
@@ -200,7 +253,7 @@ class RunManager:
                 self._runs.popitem(last=False)
             ident=uuid4().hex
             run={"id":ident,"status":"queued","phase":"Queued",
-                 "created_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                 "created_at":datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                  "left":self.sources[a].name,"right":self.sources[b].name,
                  "recipe":spec.to_dict(),"result":None}
             self._runs[ident]=run
@@ -218,6 +271,8 @@ class RunManager:
     def _execute(self,ident,left,right,spec):
         from duckdb_engine import EngineError
         start=perf_counter()
+        with self._lock:
+            self._runs[ident]["started_at"]=datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         status="failed"; error=None; captured=None
         try:
             captured=self._run_recipe(ident,left,right,spec)
@@ -233,6 +288,7 @@ class RunManager:
         finally:
             with self._lock:
                 self._runs[ident].update(status=status,phase=status.capitalize(),
+                     completed_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                      elapsed_ms=round((perf_counter()-start)*1000,2),
                      result=captured if status=="succeeded" else None)
                 if error is not None: self._runs[ident]["error"]=error

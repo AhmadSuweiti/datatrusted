@@ -83,6 +83,8 @@ def test_status_poll_during_paused_worker_and_repeated_runs(service,monkeypatch)
         assert req(port,"/api/demo",{})[0]==409
         assert req(port,"/api/parquet/schemas",{"left":"orders","right":"campaigns"})[0]==409
         assert req(port,"/api/parquet")[1]["active"]==id
+        assert req(port,"/api/parquet/runs/"+id+"/summary")[0]==409
+        assert req(port,"/api/parquet/runs/"+id+"/executed-recipe")[0]==409
     finally:
         release.set()
     good=wait(port,id)
@@ -98,6 +100,8 @@ def test_status_poll_during_paused_worker_and_repeated_runs(service,monkeypatch)
         assert repeat["status"]=="succeeded" and {tuple(x) for x in repeat["result"]["aggregate"]["rows"]}==expected
     assert len(req(port,"/api/parquet")[1]["runs"])==12
     assert req(port,"/api/parquet/runs/"+id)[0]==404
+    assert req(port,"/api/parquet/runs/"+id+"/summary")[0]==404
+    assert req(port,"/api/parquet/runs/"+id+"/executed-recipe")[0]==404
 
 
 def test_blocked_failed_rerun_preserve_and_exact_wire(service,monkeypatch):
@@ -196,3 +200,76 @@ def test_formula_run_coverage_and_version_roundtrip(service):
         ("A",3,2,"18446744073709551610"),("B",1,0,None),("C",1,1,"0"),("D",1,0,None)}
     bad=recipe|{"difference":recipe["difference"]|{"name":"CAMPAIGN"}}
     assert req(port,"/api/parquet/runs",{"left":"formula_revenue","right":"formula_cost","recipe":bad})[0]==400
+
+
+def test_run_scoped_summary_and_executed_recipe(service,monkeypatch):
+    from datetime import datetime
+    from parquet_runs import Source
+    from duckdb_engine import EngineError
+    manager,port=service
+    original=manager.sources["orders"]
+    manager.sources["orders"]=Source(original.id,"PRIVATE_SOURCE_LABEL",original.files)
+    recipe_a=DEMO_RECIPE
+    recipe_b=DEMO_RECIPE|{"group_by":["region"]}
+    a_id=start(port,payload())
+    a=wait(port,a_id)
+    assert a["status"]=="succeeded"
+    b_id=start(port,payload("orders","duplicates")|{"recipe":recipe_b})
+    b=wait(port,b_id)
+    assert b["status"]=="blocked" and b["result"] is None
+    prefix="/api/parquet/runs/"
+    status,summary_a=req(port,prefix+a_id+"/summary")
+    assert status==200
+    status,summary_b=req(port,prefix+b_id+"/summary")
+    assert status==200
+    assert summary_a["run_id"]==a_id and summary_b["run_id"]==b_id and a_id!=b_id
+    assert set(summary_a)=={"summary_version","kind","run_id","outcome","created_at","started_at","completed_at",
+                            "engine","recipe_version","result_published","timings_ms","evidence"}
+    assert summary_a["summary_version"]==1 and summary_a["kind"]=="datatrusted_studio_run_summary"
+    assert summary_a["outcome"]=="succeeded" and summary_a["result_published"] is True
+    assert summary_a["evidence"]["input_rows"]==[4,2] and summary_a["evidence"]["joined_rows"]==4
+    assert summary_a["evidence"]["join_check"]["right_duplicates"]==0
+    assert summary_a["evidence"]["aggregate"]=={"groups":2,"exact":True,"contributing_rows":None}
+    assert set(summary_a["timings_ms"])=={"worker_elapsed_ms","registration_ms","recipe_ms","capture_ms"}
+    assert summary_b["outcome"]=="blocked" and summary_b["result_published"] is False and summary_b["evidence"] is None
+    assert set(summary_b["timings_ms"])=={"worker_elapsed_ms"}
+    for summary in (summary_a,summary_b):
+        times=[datetime.fromisoformat(summary[field]) for field in ("created_at","started_at","completed_at")]
+        assert times==sorted(times) and all(t.utcoffset().total_seconds()==0 for t in times)
+        assert summary["engine"]["name"]=="duckdb" and summary["engine"]["budget"]["memory_mb"]==512
+        encoded=json.dumps(summary,ensure_ascii=False)
+        for private in ("PRIVATE_SOURCE_LABEL","orders","campaign_id","amount_cents","region",
+                        "North","South","19500","7500","Join blocked","/tmp/"):
+            assert private not in encoded
+    assert req(port,prefix+a_id+"/executed-recipe")== (200,recipe_a)
+    assert req(port,prefix+b_id+"/executed-recipe")== (200,recipe_b)
+    # A Python caller cannot mutate the retained executed recipe via export.
+    copy=manager.executed_recipe(a_id)
+    copy["group_by"].clear()
+    assert manager.executed_recipe(a_id)==recipe_a
+    assert req(port,prefix+a_id+"/summary",headers={"Origin":"https://example.invalid"})[0]==403
+    assert req(port,prefix+a_id+"/executed-recipe",headers={"Host":"example.invalid"})[0]==403
+    assert req(port,prefix+"not-a-run/summary")[0]==404
+    def fail(*args):
+        raise EngineError("PRIVATE_FREE_TEXT_ERROR") from RuntimeError("hidden detail")
+    monkeypatch.setattr(manager,"_run_recipe",fail)
+    bad_id=start(port,payload())
+    bad=wait(port,bad_id)
+    assert bad["status"]=="failed" and "PRIVATE_FREE_TEXT_ERROR" in bad["error"]
+    _,bad_summary=req(port,prefix+bad_id+"/summary")
+    assert bad_summary["outcome"]=="failed" and bad_summary["evidence"] is None
+    assert "PRIVATE_FREE_TEXT_ERROR" not in json.dumps(bad_summary)
+    assert req(port,prefix+a_id+"/summary")== (200,summary_a)
+
+
+def test_formula_summary_counts_but_never_operands(service):
+    from test_join_recipe import difference_recipe
+    _,port=service
+    ident=start(port,{"left":"formula_revenue","right":"formula_cost","recipe":difference_recipe().to_dict()})
+    assert wait(port,ident)["status"]=="succeeded"
+    status,info=req(port,"/api/parquet/runs/"+ident+"/summary")
+    assert status==200 and info["recipe_version"]==2
+    assert info["evidence"]["joined_rows"]==6 and info["evidence"]["aggregate"]["contributing_rows"]==3
+    assert info["evidence"]["join_check"]["unmatched_left"]==1
+    assert "18446744073709551610" not in json.dumps(info)
+    assert "revenue_cents" not in json.dumps(info) and "cost_cents" not in json.dumps(info)

@@ -49,6 +49,16 @@ def main():
                 ("101","North","2","19500"),("102","South","2","7500")}
             expect(page.locator("#run")).to_be_enabled()
             if screenshot:page.screenshot(path=screenshot,full_page=True)
+            with page.expect_download() as download:
+                page.locator("#displayed-recipe").click()
+            recipe_a=json.loads(download.value.path().read_text())
+            with page.expect_download() as download:
+                page.locator("#displayed-summary").click()
+            summary_a=json.loads(download.value.path().read_text())
+            assert summary_a["outcome"]=="succeeded" and summary_a["evidence"]["joined_rows"]==4
+            assert summary_a["evidence"]["aggregate"]=={"groups":2,"exact":True,"contributing_rows":None}
+            run_a=summary_a["run_id"]
+            page.locator("#group-by-selected button").filter(has_text='"campaign_id"').click()
             page.locator("#right-source").select_option("duplicates")
             expect(page.locator("#run")).to_be_enabled()
             page.locator("#run").click()
@@ -57,6 +67,38 @@ def main():
             assert {tuple(row.locator("td").all_text_contents()) for row in page.locator("#aggregate-table tbody tr").all()}=={
                 ("101","North","2","19500"),("102","South","2","7500")}
             expect(page.locator("#run")).to_be_enabled()
+            # B is the selected blocked attempt; A is still displayed.
+            with page.expect_download() as download:
+                page.locator("#selected-summary").click()
+            summary_b=json.loads(download.value.path().read_text())
+            assert summary_b["outcome"]=="blocked" and summary_b["evidence"] is None and summary_b["result_published"] is False
+            run_b=summary_b["run_id"]
+            assert run_b!=run_a
+            with page.expect_download() as download:
+                page.locator("#displayed-summary").click()
+            assert json.loads(download.value.path().read_text())==summary_a
+            with page.expect_download() as download:
+                page.locator("#selected-recipe").click()
+            recipe_b=json.loads(download.value.path().read_text())
+            assert recipe_b["group_by"]==["region"] and recipe_a["group_by"]==["campaign_id","region"]
+            with page.expect_download() as download:
+                page.locator("#download").click()
+            assert json.loads(download.value.path().read_text())==recipe_b
+            with page.expect_download() as download:
+                page.locator("#displayed-recipe").click()
+            assert json.loads(download.value.path().read_text())==recipe_a
+            for summary in (summary_a,summary_b):
+                encoded=json.dumps(summary)
+                assert all(k not in encoded for k in ("Orders","Campaign mapping","campaign_id","amount_cents","North","South","Join blocked"))
+            page.locator(f'#history button[data-run-id="{run_a}"]').click()
+            expect(page.locator("#run-status strong")).to_have_text("Succeeded")
+            with page.expect_download() as download:
+                page.locator("#selected-summary").click()
+            assert json.loads(download.value.path().read_text())==summary_a
+            page.locator(f'#history button[data-run-id="{run_b}"]').click()
+            expect(page.locator("#run-status strong")).to_have_text("Blocked")
+            page.locator("#load-file").set_input_files({"name":"a.json","mimeType":"application/json","buffer":json.dumps(recipe_a).encode()})
+            expect(page.locator("#group-by-selected")).to_contain_text("campaign_id")
             page.locator("#left-source").select_option("precision_orders")
             expect(page.locator("#right-source")).to_be_enabled()
             page.locator("#right-source").select_option("precision_campaigns")

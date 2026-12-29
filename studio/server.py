@@ -87,7 +87,16 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self.json(404,{"error":"Parquet recipes are not enabled."})
             else:
                 try:
-                    self.json(200,self.server.runs.get(path.removeprefix("/api/parquet/runs/")))
+                    parts=path.removeprefix("/api/parquet/runs/").split("/")
+                    if len(parts)==1:
+                        result=self.server.runs.get(parts[0])
+                    elif len(parts)==2 and parts[1]=="summary":
+                        result=self.server.runs.summary(parts[0])
+                    elif len(parts)==2 and parts[1]=="executed-recipe":
+                        result=self.server.runs.executed_recipe(parts[0])
+                    else:
+                        raise RunRequestError("Unknown run export.",404)
+                    self.json(200,result)
                 except RunRequestError as exc:
                     self.json(exc.status,{"error":str(exc)})
         elif path == "/api/state":

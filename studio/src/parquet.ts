@@ -98,6 +98,9 @@ let catalog:Catalog;
 let watching="";
 let busy=false;
 let displayed="";
+let selectedRun="";
+let selectedTerminal=false;
+let historyEpoch=0;
 let timer:number|undefined;
 function note(text="",error=false){const n=$("notice");n.textContent=text;n.className=text?(error?"notice error":"notice"):"";}
 class HttpError extends Error {constructor(public status:number,message:string){super(message);}}
@@ -144,8 +147,9 @@ function metric(name:string,value:string,detail=""){const card=el("div","","metr
 function result(r:Run){
  const v=r.result;if(!v)return;
  displayed=r.id;
+ $<HTMLButtonElement>("displayed-summary").disabled=false;$<HTMLButtonElement>("displayed-recipe").disabled=false;
  $("result-badge").textContent="Checked · "+fmt(v.aggregate.rows.length)+" groups";
- $("result-note").textContent=r.left+" → "+r.right+" · "+fmt(v.joined_rows)+" joined rows · Result from "+r.created_at;
+ $("result-note").textContent=r.left+" → "+r.right+" · "+fmt(v.joined_rows)+" joined rows · Run "+r.id.slice(0,8)+" · Result from "+r.created_at;
  const index=v.aggregate.fields.findIndex(f=>f.role==="contribution");
  if(index>=0){
    const contributed=v.aggregate.rows.reduce((a,r)=>a+(r[index] as number),0);
@@ -157,8 +161,12 @@ function result(r:Run){
  $("preview-note").textContent="Captured left input during this run. Unordered preview of selected columns; NULL differs from NaN/Infinity.";
 }
 function status(r:Run){
+ selectedRun=r.id;selectedTerminal=terminal(r);
+ $<HTMLButtonElement>("selected-summary").disabled=!selectedTerminal;
+ $<HTMLButtonElement>("selected-recipe").disabled=!selectedTerminal;
+ $("selected-export-note").textContent="Selected run "+r.id.slice(0,8)+" · "+r.status+". Summary contains counts and timing; review before sharing. Executed recipe contains field names and is for local use.";
  const root=$("run-status");root.replaceChildren(el("strong",r.phase,r.status==="blocked"||r.status==="failed"?"status-error":r.status==="succeeded"?"good-text":""),
-   el("small",r.left+" → "+r.right));
+   el("small",r.left+" → "+r.right+" · Run "+r.id.slice(0,8)));
  if(r.error)root.append(el("p",r.error,"status-error"));
  const evidence=$("run-evidence");evidence.replaceChildren();
  if(r.status==="succeeded"&&r.result){
@@ -175,12 +183,16 @@ function status(r:Run){
 function renderHistory(){
  const root=$("history");root.replaceChildren();
  for(const r of catalog.runs){
-   const button=el("button","","dataset history-entry");button.type="button";
-   const content=el("span","","dataset-content");content.append(el("strong",r.status.toUpperCase()),el("small",r.left+" → "+r.right));
+   const button=el("button","","dataset history-entry"+(r.id===selectedRun?" selected":""));button.type="button";button.dataset.runId=r.id;if(r.id===selectedRun)button.setAttribute("aria-current","true");
+   const content=el("span","","dataset-content");content.append(el("strong",r.status.toUpperCase()+" · "+r.id.slice(0,8)),el("small",r.left+" → "+r.right));
    button.append(content);button.disabled=busy;button.addEventListener("click",()=>void showHistory(r.id));root.append(button);
  }
 }
-async function showHistory(id:string){try{status(await request<Run>("/api/parquet/runs/"+id));}catch(e){note(e instanceof Error?e.message:"Run unavailable.",true);}}
+async function showHistory(id:string){
+ const epoch=++historyEpoch;
+ try{const r=await request<Run>("/api/parquet/runs/"+id);if(epoch===historyEpoch&&!busy){status(r);renderHistory();}}
+ catch(e){if(epoch===historyEpoch)note(e instanceof Error?e.message:"Run unavailable.",true);}
+}
 async function refresh(){catalog=await request<Catalog>("/api/parquet");if(catalog.enabled)renderHistory();}
 async function poll(id:string){
  if(watching!==id)return;
@@ -212,14 +224,28 @@ async function initialize(){
  }catch(e){note(e instanceof Error?e.message:"Could not load local catalog.",true);}
 }
 $("large-form").addEventListener("submit",e=>{
- e.preventDefault();if(busy||schemaProblem())return;controls(true);renderHistory();note("Submitting checked recipe…");
+ e.preventDefault();if(busy||schemaProblem())return;historyEpoch++;selectedTerminal=false;$<HTMLButtonElement>("selected-summary").disabled=true;$<HTMLButtonElement>("selected-recipe").disabled=true;controls(true);renderHistory();note("Submitting checked recipe…");
  void(async()=>{try{
   const run=await request<Run>("/api/parquet/runs",{left:val("left-source"),right:val("right-source"),recipe:readRecipe()});
   watching=run.id;status(run);void poll(run.id);
  }catch(err){controls(false);note(err instanceof Error?err.message:"Recipe request failed.",true);await refresh();if(catalog?.active){watching=catalog.active;controls(true);void poll(watching);}}})();
 });
-$("download").addEventListener("click",()=>{const blob=new Blob([JSON.stringify(readRecipe(),null,2)],{type:"application/json"});
- const url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="datatrusted-join-recipe.json";a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);});
+function saveJson(data:object,name:string){
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download=name;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function exportRun(id:string,kind:"summary"|"executed-recipe"){
+ if(!id)return;
+ try{
+   const data=await request<object>("/api/parquet/runs/"+id+"/"+kind);
+   saveJson(data,"datatrusted-"+kind+"-"+id+".json");
+ }catch(e){note(e instanceof Error?e.message:"Run export unavailable.",true);}
+}
+$("download").addEventListener("click",()=>saveJson(readRecipe(),"datatrusted-recipe-template.json"));
+$("selected-summary").addEventListener("click",()=>{if(selectedTerminal)void exportRun(selectedRun,"summary");});
+$("selected-recipe").addEventListener("click",()=>{if(selectedTerminal)void exportRun(selectedRun,"executed-recipe");});
+$("displayed-summary").addEventListener("click",()=>void exportRun(displayed,"summary"));
+$("displayed-recipe").addEventListener("click",()=>void exportRun(displayed,"executed-recipe"));
 $("load").addEventListener("click",()=>$<HTMLInputElement>("load-file").click());
 $("load-file").addEventListener("change",e=>{const input=e.target as HTMLInputElement,file=input.files?.[0];if(!file||busy)return;
  void(async()=>{try{

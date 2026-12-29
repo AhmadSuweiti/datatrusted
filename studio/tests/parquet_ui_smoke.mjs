@@ -14,6 +14,11 @@ try{
  // TypeScript emits an empty module export; jsdom evaluates script body only.
  win.eval((await readFile("dist/parquet.js","utf8")).replace(/export\s*\{\s*\};?\s*$/,""));
  const $=id=>win.document.getElementById(id);
+ const downloads=[];
+ win.URL.createObjectURL=blob=>{const reader=new win.FileReader();reader.onload=()=>downloads.push(JSON.parse(reader.result));reader.readAsText(blob);return "blob:local-test";};
+ win.URL.revokeObjectURL=()=>{};
+ win.HTMLAnchorElement.prototype.click=()=>{};
+ const download=async(id)=>{const n=downloads.length;$(id).click();await until(()=>downloads.length===n+1,"export "+id);return downloads[n];};
  const source=async(id,value)=>{$(id).value=value;$(id).dispatchEvent(new win.Event("change"));await until(()=>!$(id).disabled,"schema selection");};
  const choose=(id,name)=>{
    const search=$(id+"-search");search.value=name;search.dispatchEvent(new win.Event("input"));
@@ -26,9 +31,21 @@ try{
  kick();
  await until(()=>$("result-badge").textContent.includes("2 groups")&&!$("run").disabled,"success");
  assert.deepEqual(rows(),[["101","North","2","19500"],["102","South","2","7500"]]);
+ const first=await download("displayed-summary"),recipeA=await download("displayed-recipe");
+ assert.equal(first.evidence.joined_rows,4);
+ [...$("group-by-selected").querySelectorAll("button")].find(b=>b.title==="Remove campaign_id").click();
  await source("right-source","duplicates");kick();
  await until(()=>$("run-status").textContent.includes("Blocked")&&!$("run").disabled,"blocked");
  assert.deepEqual(rows(),[["101","North","2","19500"],["102","South","2","7500"]]);
+ const second=await download("selected-summary");
+ assert.equal(second.outcome,"blocked");assert.equal(second.evidence,null);assert.notEqual(second.run_id,first.run_id);
+ assert.deepEqual(await download("displayed-summary"),first);
+ assert.deepEqual(await download("displayed-recipe"),recipeA);
+ const recipeB=await download("selected-recipe");assert.deepEqual(recipeB.group_by,["region"]);
+ assert.deepEqual(await download("download"),recipeB);
+ assert(!JSON.stringify(first).includes("campaign_id"));
+ // Restore original group order for subsequent precision scenario.
+ $("group-by-selected").querySelector("button").click();choose("group-by","campaign_id");choose("group-by","region");
  await source("left-source","precision_orders");await source("right-source","precision_campaigns");kick();
  await until(()=>$("result-note").textContent.includes("Precision fixture")&&!$("run").disabled,"precision");
  assert.deepEqual(rows(),[["9007199254740992","A","2","9223372036854775809"],["9007199254740993","B","2","3"]]);

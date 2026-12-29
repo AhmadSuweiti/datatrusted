@@ -12,3 +12,7 @@ main{min-width:0;padding:26px 30px 16px;max-width:1600px;width:100%;margin:auto;
 .column-chip{background:#e3f5ee;border-color:#8dc6b1}
 .column-chip.invalid{background:#fff0eb;border-color:#e3a38e}
 .column-choice:disabled,.column-chip:disabled{opacity:.6;cursor:default}
+
+.run-export{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;align-items:center}
+.run-export .help{flex-basis:100%;margin:2px 0;overflow-wrap:anywhere}
+.run-export .button{white-space:normal;text-align:left}

@@ -202,8 +202,29 @@ No arbitrary expressions, automatic unit inference, division or formula
 chains. Existing version-1 recipes keep their count/sum behavior (which
 ignores NULL inputs and does not report contribution coverage).
 
-Save or load a version-1 or version-2 recipe JSON; a recipe contains structured choices,
+Save or load a version-1 or version-2 recipe JSON using **Save recipe template**; a recipe contains structured choices,
 not file paths or bindings. The UI asks the user to pick sources again.
+
+Run history distinguishes the selected attempt from the displayed
+successful result. A blocked recipe never replaces an earlier verified
+table. **Download selected run summary** and **Download displayed result
+summary** export count-only JSON for their respective completed run IDs.
+The summary has an independent schema version, opaque ID, UTC creation/
+start/completion timestamps, outcome, engine version/budget, measured
+timings, and (on success) bounded input/projected/joined counts, join check
+counts and group count/formula coverage. A blocked or failed run contains
+no published result evidence. There are no source labels, catalog IDs,
+file paths, column names, group values, aggregate values, preview cells,
+or free-text errors in the summary. Counts/times may still be sensitive;
+review before sharing. **Save selected/displayed executed recipe
+(local)** separately exports the exact recipe held for that attempt.
+Unlike a summary, that recipe includes potentially sensitive field names;
+it excludes catalog bindings and file paths. The template action always
+saves the current editable form, not the earlier run. Each export refuses
+a missing/evicted or unfinished run rather than silently choosing another.
+Downloads are user-owned local artifacts; the history remains in memory
+only. This is neither a signed audit nor proof of source identity or
+replay reproducibility, and does not scan or hash source contents.
 
 One background worker owns a fresh DuckDB engine per run. Submit returns
 a run ID promptly; polling shows actual registration, checked-recipe and
