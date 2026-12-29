@@ -74,7 +74,7 @@ def demo_catalog():
     """Generate fictional local campaign mapping and exact-value edge fixtures."""
     import duckdb
     owner=TemporaryDirectory(prefix="datatrusted-parquet-demo-")
-    root=Path(owner.name)
+    root=Path(owner.name).resolve(strict=True)
     queries={
         "orders":("Orders · sample revenue",
                   "SELECT * FROM (VALUES (101::BIGINT,12000::BIGINT,1.0::DOUBLE),(101::BIGINT,7500::BIGINT,NULL::DOUBLE),(102::BIGINT,4500::BIGINT,2.0::DOUBLE),(102::BIGINT,3000::BIGINT,3.0::DOUBLE)) t(campaign_id,amount_cents,quality_signal)"),

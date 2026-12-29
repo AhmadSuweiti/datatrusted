@@ -57,9 +57,14 @@ jobs:
           python tests/browser_smoke.py python chrome 18766 browser-artifacts/narrow.png 390 844
           python tests/parquet_browser_smoke.py python chrome 18771 browser-artifacts/parquet-desktop.png 1440 1080
           python tests/parquet_browser_smoke.py python chrome 18772 browser-artifacts/parquet-narrow.png 390 844
+      - name: Check out exact reviewer source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: review-source
       - name: Rehearse extracted reviewer ZIP without Node on PATH
         run: |
-          python studio/build_review_bundle.py --output "${RUNNER_TEMP}/studio-review.zip"
+          python review-source/studio/build_review_bundle.py --output "${RUNNER_TEMP}/studio-review.zip"
           python -m zipfile -e "${RUNNER_TEMP}/studio-review.zip" "${RUNNER_TEMP}/review-extracted"
           review="${RUNNER_TEMP}/review-extracted/datatrusted-studio-review"
           venv="${RUNNER_TEMP}/review-venv"
@@ -83,6 +88,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

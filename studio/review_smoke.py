@@ -69,7 +69,21 @@ def main():
                 sleep(.025)
             raise RuntimeError("Timed out waiting for recipe.")
         success=execute("orders","campaigns",recipe)
-        assert success["status"]=="succeeded"
+        if success["status"]!="succeeded":
+            # This rehearsal uses only fictional generated demo inputs.
+            # Surface the real local error and rerun the same stage directly
+            # for CI diagnostics rather than weakening production guards.
+            from parquet_runs import RunManager, demo_catalog
+            from join_recipe import parse_recipe
+            sources,owner=demo_catalog()
+            manager=RunManager(sources,demo=True,owner=owner)
+            try:
+                manager._runs["diagnostic"]={}
+                manager._run_recipe("diagnostic",manager.sources["orders"],manager.sources["campaigns"],parse_recipe(recipe))
+            finally:
+                manager.close()
+            raise AssertionError(f"Synthetic demo failed: {success['status']}: {success.get('error')}")
+
         assert {tuple(row) for row in success["result"]["aggregate"]["rows"]}=={("101","North",2,"19500"),("102","South",2,"7500")}
         blocked=execute("orders","duplicates",recipe|{"group_by":["region"]})
         assert blocked["status"]=="blocked" and blocked["result"] is None
@@ -83,7 +97,7 @@ def main():
                 "group_by":["campaign"],"max_groups":100,
                 "difference":{"left_column":"revenue_cents","right_column":"cost_cents","name":"profit_cents"}}
         v2=execute("formula_revenue","formula_cost",formula)
-        assert v2["status"]=="succeeded"
+        assert v2["status"]=="succeeded",v2.get("error")
         assert {tuple(row) for row in v2["result"]["aggregate"]["rows"]}=={
             ("A",3,2,"18446744073709551610"),("B",1,0,None),("C",1,1,"0"),("D",1,0,None)}
         assert http("/api/parquet/runs/"+v2["id"]+"/summary")["evidence"]["aggregate"]["contributing_rows"]==3

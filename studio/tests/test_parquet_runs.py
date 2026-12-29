@@ -273,3 +273,27 @@ def test_formula_summary_counts_but_never_operands(service):
     assert info["evidence"]["join_check"]["unmatched_left"]==1
     assert "18446744073709551610" not in json.dumps(info)
     assert "revenue_cents" not in json.dumps(info) and "cost_cents" not in json.dumps(info)
+
+
+def test_demo_catalog_uses_canonical_local_paths(tmp_path,monkeypatch):
+    import parquet_runs
+    real=tmp_path/"real"
+    real.mkdir()
+    alias=tmp_path/"alias"
+    try:
+        alias.symlink_to(real,target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlinks are not available.")
+    class Owner:
+        name=str(alias)
+        def cleanup(self):pass
+    monkeypatch.setattr(parquet_runs,"TemporaryDirectory",lambda **kwargs:Owner())
+    sources,owner=parquet_runs.demo_catalog()
+    assert all(p==p.resolve(strict=True) for s in sources for p in s.files)
+    with StudioServer(0,runs=RunManager(sources,demo=True,owner=owner)) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        try:
+            good=wait(server.server_port,start(server.server_port,payload()))
+            assert good["status"]=="succeeded",good.get("error")
+        finally:
+            server.shutdown();thread.join(timeout=3)
