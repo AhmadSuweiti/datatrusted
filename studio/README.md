@@ -208,3 +208,34 @@ is implemented in this view. Graceful shutdown waits for any in-flight
 worker. The generated and physical benchmark results in
 [DUCKDB.md](DUCKDB.md) describe particular projected workloads, not an
 arbitrary high-dimensional browser SLA.
+
+### Actual Studio HTTP benchmark (29 Dec 2026)
+
+On the Linux cloud Xeon Platinum 8573C host (9 reported logical CPUs,
+9.7 GiB RAM), a synthetic physical 100M-row, four-integer-column fact
+Parquet (312.66 MB) and a 100k-row unique dimension were registered from
+a locally configured catalog and executed through the actual HTTP
+worker. Both used exact checked many-to-one joins and integer group sums;
+all 100 groups matched independent arithmetic.
+
+- HTTP submit returned in **0.0038 s**.
+- HTTP submit-to-verified-result including polling: **1.9089 s** (37 polls).
+- Worker registration 35.63 ms; checked recipe 1,797.67 ms; capture 9.99 ms.
+- Peak combined Python process RSS 152.1 MiB (includes generation and server).
+  Two engine threads, 512 MB DuckDB buffer limit and 1 GB spill limit.
+- Separate source generation 7.2028 s, excluded from HTTP timing.
+
+No full joined output or 1,000-column scan/materialization, no browser
+rendering timing and no cold-cache or low-spec hardware claim. This is a
+single measured synthetic local-file run, not a performance guarantee.
+See [exact JSON log](../benchmarks/columnar/studio-http-100m.jsonl).
+
+Reproduce on Linux with the optional DuckDB dependency and core package
+installed. The directory must not already exist; at least 4 GiB disk
+free. The script uses only generated data and retains its files:
+
+```sh
+cd studio
+python benchmark_parquet_http.py --data-dir ./new-http-run --rows 100000
+python benchmark_parquet_http.py --data-dir ./new-http-100m --rows 100000000
+```
