@@ -297,3 +297,49 @@ def test_demo_catalog_uses_canonical_local_paths(tmp_path,monkeypatch):
             assert good["status"]=="succeeded",good.get("error")
         finally:
             server.shutdown();thread.join(timeout=3)
+
+
+def test_typed_source_projection_through_catalog_http(tmp_path):
+    import duckdb
+    def write(name,query):
+        with duckdb.connect() as c:
+            c.execute(f"COPY ({query}) TO ? (FORMAT PARQUET)",[str(tmp_path/name)])
+    write("a.parquet","SELECT 1::BIGINT zone, TIMESTAMP '2024-01-01' pickup")
+    write("b.parquet","SELECT fee,zone FROM (VALUES (NULL::INTEGER,2::BIGINT),(0,3),(300,4)) t(fee,zone)")
+    write("d.parquet","SELECT zone, 'A' region FROM range(1,5) t(zone)")
+    entries=[
+        {"id":"facts","name":"Facts","files":["a.parquet","b.parquet"],"projection":[{"name":"zone","dtype":"BIGINT"}]},
+        {"id":"dim","name":"Dimension","files":["d.parquet"]},
+        {"id":"strict","name":"Strict","files":["a.parquet","b.parquet"]},
+    ]
+    path=tmp_path/"catalog.json";path.write_text(json.dumps({"sources":entries}))
+    manager=RunManager(load_catalog(path))
+    with StudioServer(0,runs=manager) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        port=server.server_port
+        try:
+            catalog=req(port,"/api/parquet")[1]
+            assert catalog["sources"][0]["approved_projection"] is True
+            assert "projection" not in catalog["sources"][0]
+            assert req(port,"/api/parquet/schemas",{"left":"facts","right":"dim"})==(200,{
+                "facts":{"fields":[{"name":"zone","dtype":"BIGINT"}]},
+                "dim":{"fields":[{"name":"zone","dtype":"BIGINT"},{"name":"region","dtype":"VARCHAR"}]}})
+            assert req(port,"/api/parquet/schemas",{"left":"strict","right":"dim"})[0]==400
+            recipe=DEMO_RECIPE|{"left_columns":["zone"],"right_columns":["zone","region"],
+                  "keys":["zone"],"group_by":["region"],"sum_column":"zone"}
+            body={"left":"facts","right":"dim","recipe":recipe}
+            good_id=start(port,body);good=wait(port,good_id)
+            assert good["status"]=="succeeded",good
+            assert good["result"]["input_rows"]==[4,4]
+            assert good["result"]["input_columns"]==[1,2]
+            assert good["result"]["aggregate"]["rows"]==[["A",4,"10"]]
+            # Stale metadata cannot approve a retyped column.
+            write("b.parquet","SELECT '2' zone, 300 fee")
+            bad=wait(port,start(port,body))
+            assert bad["status"]=="blocked" and bad["result"] is None
+            assert req(port,"/api/parquet/runs/"+good_id)[1]==good
+        finally:server.shutdown();thread.join(timeout=3)
+    for value in (None,[],[{"name":"zone","dtype":"TIMESTAMP"}],[{"name":"zone","dtype":"BIGINT","cast":True}]):
+        entries[0]["projection"]=value
+        path.write_text(json.dumps({"sources":entries}))
+        with pytest.raises(RunRequestError):load_catalog(path)

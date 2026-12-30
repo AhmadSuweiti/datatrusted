@@ -31,10 +31,11 @@ class Source:
     id:str
     name:str
     files:tuple[Path,...]
+    projection:tuple[tuple[str,str],...] | None = None
 
 
 def _source(entry,base):
-    if (not isinstance(entry,dict) or set(entry)!={"id","name","files"}
+    if (not isinstance(entry,dict) or set(entry) not in ({"id","name","files"},{"id","name","files","projection"})
             or not isinstance(entry["id"],str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",entry["id"])
             or not isinstance(entry["name"],str) or not entry["name"].strip() or len(entry["name"])>120
             or not isinstance(entry["files"],list) or not 1<=len(entry["files"])<=128):
@@ -50,7 +51,15 @@ def _source(entry,base):
         paths.append(path)
     if len(set(paths))!=len(paths):
         raise RunRequestError("Catalog source lists a repeated file.")
-    return Source(entry["id"],entry["name"],tuple(paths))
+    projection=None
+    if "projection" in entry:
+        from duckdb_engine import EngineError, _projection
+        raw=entry["projection"]
+        if (not isinstance(raw,list) or any(not isinstance(f,dict) or set(f)!={"name","dtype"} for f in raw)):
+            raise RunRequestError("Catalog projection requires exact name and dtype entries.")
+        try: projection=_projection([(f["name"],f["dtype"]) for f in raw])
+        except EngineError as exc: raise RunRequestError(str(exc)) from None
+    return Source(entry["id"],entry["name"],tuple(paths),projection)
 
 
 def load_catalog(path):
@@ -144,7 +153,7 @@ class RunManager:
     def catalog(self):
         with self._lock:
             return {"enabled":True,"demo":self.demo,
-                    "sources":[{"id":s.id,"name":s.name,"files":len(s.files)} for s in self.sources.values()],
+                    "sources":[{"id":s.id,"name":s.name,"files":len(s.files),**({"approved_projection":True} if s.projection is not None else {})} for s in self.sources.values()],
                     "default_recipe":DEMO_RECIPE if self.demo else None,
                     "budget":{"threads":2,"memory_mb":512,"spill_mb":1024,"max_rows":self.max_rows},
                     "active":self._active,
@@ -226,7 +235,7 @@ class RunManager:
                     source=self.sources[ident]
                     if any(p.resolve()!=p or not p.is_file() for p in source.files):
                         raise EngineError("A configured Parquet path changed; restart with a verified catalog.")
-                    dataset=engine.register_files(source.files)
+                    dataset=engine.register_files(source.files,projection=source.projection)
                     engine._check(dataset._sources)
                     result[ident]={"fields":[{"name":n,"dtype":t} for n,t in dataset.columns]}
                 return result
@@ -308,7 +317,7 @@ class RunManager:
             initial[p]=_fingerprint(p)
         with ParquetEngine(threads=2,memory_mb=512,temp_mb=1024,max_rows=self.max_rows) as engine:
             t=perf_counter()
-            l=engine.register_files(left.files); r=engine.register_files(right.files)
+            l=engine.register_files(left.files,projection=left.projection); r=engine.register_files(right.files,projection=right.projection)
             registration_ms=round((perf_counter()-t)*1000,2)
             if any(initial.get(s.path)!=s.fingerprint for s in (*l._sources,*r._sources)):
                 raise EngineError("A configured source changed during registration.")

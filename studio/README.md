@@ -176,6 +176,27 @@ single-user local preview.
 python server.py --parquet-catalog ./catalog.json --parquet-max-rows 200000000
 ```
 
+By default, every listed file must have the same supported flat schema.
+For a raw flat source with unused fields (for example timestamps or a
+column added in a later partition), explicitly approve the **exact**
+source names and DuckDB types in the local catalog:
+
+```json
+{"id":"orders","name":"Orders","files":["orders-0.parquet","orders-1.parquet"],
+ "projection":[{"name":"campaign_id","dtype":"BIGINT"},
+               {"name":"amount_cents","dtype":"BIGINT"}]}
+```
+
+Every selected field must exist with that exact logical type in every file.
+The engine reads only approved columns in the listed order, and never
+fills absent fields, coerces types or enables blanket union-by-name.
+Unselected flat fields may vary; nested schemas, invalid/duplicate names,
+and existing file/row/column bounds remain refused. The browser labels the
+source “approved columns” and only lists that schema. Input-column counts
+for this mode describe the approved source, not all physical file columns.
+This is catalog-local policy, not a portable binding in the saved recipe;
+keep the catalog alongside your local recipe templates.
+
 The browser chooses catalog **IDs** only. It cannot pass a filesystem
 path, discover files, run arbitrary SQL, or access external sources.
 Choose exact shared join keys, projected columns, expected cardinality,
@@ -323,9 +344,9 @@ python benchmark_taxi_http.py \
   --data-dir ./new-taxi-trial
 ```
 
-This accurately describes a limitation of the current preview: the raw
-19-column source includes unsupported timestamp fields; registration
-rejects it before a recipe can project the pickup key. Also,
+This records the original strict-registration trial: the raw
+19-column source includes timestamp fields, so default whole-schema
+registration rejects it. Also,
 `PULocationID` and `LocationID` are differently named keys. The example
 explicitly prepares a single integer pickup-key Parquet with the name
 `zone_id` and a separate two-column zone lookup with the same int32 key
@@ -395,3 +416,37 @@ verified. See CI results for the particular revision.
 This is a private **draft reviewer build**, not a release or an installer
 published to PyPI. It requires Python and package downloads. The
 repository's normal development setup remains unchanged.
+
+### Direct raw-file projection across a schema addition
+
+With the explicit catalog projection above, raw flat files no longer
+need an intermediate pickup-key file. Tested against the fixed January
+[2024](https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet)
+and [2025](https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2025-01.parquet)
+Yellow Taxi files and the same official lookup. The pinned file footers
+have 19 and 20 columns respectively; 2025 adds the unselected
+`cbd_congestion_fee` DOUBLE. Both declare `PULocationID` int32.
+The strict mode still rejects this raw source. Explicit approval of the
+single INTEGER pickup key accepts both files without rewriting them.
+The lookup alone is prepared with the matching key name/type.
+
+The actual checked Studio HTTP worker matched **6,439,850 records**
+with no unmatched pickup keys, and all eight borough counts matched an
+independent Arrow/Python reference. Submit-to-result was **0.322 s**
+on the cloud Linux host (2 threads, 512 MB engine buffer, 1 GB configured
+spill allowance; registration 27.56 ms, recipe 193.22 ms). This reads only
+the selected key, not all stored fields; download, lookup preparation and
+reference are excluded, and no cold-cache or laptop result is claimed.
+The records are counted by file, not validated trip date; no fee or
+revenue totals were inferred.
+
+Reproduce on Linux using the previously described optional dependencies:
+
+```sh
+cd studio
+python benchmark_taxi_projection_http.py \
+  --trips ./yellow_tripdata_2024-01.parquet ./yellow_tripdata_2025-01.parquet \
+  --zones ./taxi_zone_lookup.csv --data-dir ./new-taxi-projected-trial
+```
+
+[Measured log, source hashes and exact footer schemas](../benchmarks/columnar/nyc-tlc-2024-2025-projected-http.jsonl).

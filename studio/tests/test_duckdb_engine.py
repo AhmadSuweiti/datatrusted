@@ -219,3 +219,39 @@ def test_group_alias_collisions_single_and_composite(tmp_path):
         assert set(e.preview(j.id,["id","line","label"])["rows"])=={(1,1,"one"),(2,1,"two")}
         assert e.aggregate(l.id,group_by=["region"],sum_column="g1")["rows"]==[("A",2,90)]
         assert e.aggregate(l.id,group_by=["region","zone"],sum_column="g1")["rows"]==[("A",7,2,90)]
+
+
+def test_explicit_source_projection_accepts_unused_schema_drift(tmp_path):
+    a=parquet(tmp_path,"a","SELECT 1::BIGINT zone, TIMESTAMP '2024-01-01' pickup")
+    b=parquet(tmp_path,"b","SELECT fee,zone FROM (VALUES (NULL::INTEGER,2::BIGINT),(0,3),(300,4)) t(fee,zone)")
+    d=parquet(tmp_path,"dim","SELECT zone, 'A' region FROM range(1,5) t(zone)")
+    missing=parquet(tmp_path,"missing","SELECT 5::BIGINT other")
+    wrong=parquet(tmp_path,"wrong","SELECT '5' zone")
+    renamed=parquet(tmp_path,"renamed",'SELECT 5::BIGINT "ZONE"')
+    with ParquetEngine() as e:
+        # Strict mode is unchanged. No silent union or implicit NULL.
+        with pytest.raises(EngineError): e.register_files([a,b])
+        approved=[("zone","BIGINT")]
+        source=e.register_files([a,b],projection=approved)
+        assert source.columns==tuple(approved) and source.rows==4
+        assert set(e.preview(source.id,["zone"])["rows"])=={(1,),(2,),(3,),(4,)}
+        ref=e.register(d)
+        joined=e.join(source.id,ref.id,["zone"],"left","many_to_one")
+        assert e.aggregate(joined.id,group_by=["region"],sum_column="zone")["rows"]==[("A",4,10)]
+        # An absent fee is not an observed NULL or zero.
+        with pytest.raises(EngineError,match="missing or has a different type"):
+            e.register_files([a,b],projection=[("zone","BIGINT"),("fee","INTEGER")])
+        b_only=e.register(b,projection=[("zone","BIGINT"),("fee","INTEGER")])
+        assert set(e.preview(b_only.id,["zone","fee"])["rows"])=={(2,None),(3,0),(4,300)}
+        for bad in (missing,wrong,renamed):
+            with pytest.raises(EngineError,match="missing or has a different type"):
+                e.register_files([a,bad],projection=approved)
+        for invalid in ([],[("zone","BIGINT"),("ZONE","BIGINT")],[("zone","TIMESTAMP")],[("zone",None)]):
+            with pytest.raises(EngineError):
+                e.register_files([a,b],projection=invalid)
+        with pytest.raises(EngineError,match="Duplicate"):
+            e.register_files([a,a],projection=approved)
+        # Every source remains guarded after admission.
+        b.unlink()
+        with pytest.raises(EngineError, match="unavailable"):
+            e.preview(source.id,["zone"])

@@ -39,6 +39,23 @@ def _ident(value: str) -> str:
     return '"' + value.replace('"', '""') + '"'
 
 
+def _projection(spec):
+    """Validate an explicit ordered, exact name/type contract."""
+    if not isinstance(spec, (tuple, list)) or not 1 <= len(spec) <= MAX_COLUMNS:
+        raise EngineError("Choose 1..1024 explicitly typed source columns.")
+    result = []
+    for pair in spec:
+        if (not isinstance(pair, (tuple, list)) or len(pair) != 2
+                or not isinstance(pair[0], str) or not pair[0].strip()
+                or len(pair[0]) > 160 or not isinstance(pair[1], str)
+                or pair[1] not in SUPPORTED):
+            raise EngineError("Choose exact supported source column names and types.")
+        result.append(tuple(pair))
+    if len({name.casefold() for name, _ in result}) != len(result):
+        raise EngineError("Source projection names must be unique ignoring case.")
+    return tuple(result)
+
+
 def _int(value, name, low, high):
     if type(value) is not int or not low <= value <= high:
         raise EngineError(f"{name} must be an integer in [{low}, {high}].")
@@ -155,20 +172,23 @@ class ParquetEngine:
         self._datasets[d.id] = d
         return d
 
-    def register(self, path):
+    def register(self, path, *, projection=None):
         """Register one local file; see register_files for explicit partitions."""
-        return self.register_files([path])
+        return self.register_files([path], projection=projection)
 
-    def register_files(self, paths):
+    def register_files(self, paths, *, projection=None):
         """Register a flat scalar Parquet partition set with an explicit roster.
 
-        Each file needs identical exact names, order and types. Globs, silent
-        union-by-name, duplicate files and automatic partition discovery are
-        deliberately not supported.
+        By default every file needs identical exact names, order and types.
+        Explicit projection=[(name, dtype), ...] instead validates every
+        selected field against that contract in every file. Unselected
+        flat fields may differ; selected fields are never coerced or filled.
+        Globs, duplicate files and automatic partition discovery are refused.
         """
         self._room(0)
         if not isinstance(paths, (tuple, list)) or not 1 <= len(paths) <= MAX_SOURCE_FILES:
             raise EngineError("Choose 1..128 explicit local Parquet filenames.")
+        projection = None if projection is None else _projection(projection)
         sources = []
         columns = None
         rows = 0
@@ -198,7 +218,14 @@ class ParquetEngine:
                 raise EngineError("Parquet headers must be nonempty and unique ignoring case.")
             query = "SELECT * FROM read_parquet(?, hive_partitioning=false)"
             schema = tuple((row[0], row[1]) for row in self._run("DESCRIBE " + query, params, (source,)))
-            if tuple(names) != tuple(n for n, _ in schema) or any(k not in SUPPORTED for _, k in schema):
+            if tuple(names) != tuple(n for n, _ in schema):
+                raise EngineError("Changed Parquet column names.")
+            if projection is not None:
+                exact = dict(schema)
+                if any(exact.get(n) != k for n, k in projection):
+                    raise EngineError("A required projected source column is missing or has a different type.")
+                schema = projection
+            elif any(k not in SUPPORTED for _, k in schema):
                 raise EngineError("Unsupported Parquet types or changed column names.")
             if columns is not None and columns != schema:
                 raise EngineError("Parquet partition schemas do not match exactly.")
@@ -211,13 +238,24 @@ class ParquetEngine:
         # no directory discovery or implicit Hive partition columns.
         files = tuple(str(source.path) for source in sources)
         name = sources[0].path.name if len(sources) == 1 else f"Parquet set ({len(sources)} files)"
-        query = "SELECT * FROM read_parquet(?, hive_partitioning=false)"
+        if projection is not None:
+            # Bind each file independently. Never use union_by_name (it
+            # silently fills missing columns with SQL NULL).
+            select = ", ".join(_ident(n) for n, _ in projection)
+            query = " UNION ALL ".join(
+                f"SELECT {select} FROM read_parquet(?, hive_partitioning=false)"
+                for _ in files
+            )
+            params = files
+        else:
+            query = "SELECT * FROM read_parquet(?, hive_partitioning=false)"
+            params = (files,)
         # Some path names are interpreted as Hive metadata by default. Check
         # the exact combined binding against the per-file validated schema.
-        combined = tuple((row[0],row[1]) for row in self._run("DESCRIBE "+query,(files,),sources))
+        combined = tuple((row[0],row[1]) for row in self._run("DESCRIBE "+query,params,sources))
         if combined != columns:
             raise EngineError("Combined partition schema changed; normalize files first.")
-        return self._add(name, columns, rows, (), "Parquet source", query, (files,), sources, 0)
+        return self._add(name, columns, rows, (), "Parquet source projection" if projection is not None else "Parquet source", query, params, sources, 0)
 
     @staticmethod
     def _columns(d, names, *, maximum=MAX_COLUMNS):

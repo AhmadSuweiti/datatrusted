@@ -10,7 +10,7 @@ type Result = {input_rows:number[];input_columns:number[];projected_columns:numb
   join_check:Check;aggregate:Table;left_preview:Table;registration_ms:number;recipe_ms:number;capture_ms:number};
 type Run = {id:string;status:string;phase:string;left:string;right:string;created_at:string;recipe?:Recipe;
   elapsed_ms?:number;error?:string;result?:Result|null};
-type Catalog = {enabled:boolean;demo:boolean;sources:{id:string;name:string;files:number}[];
+type Catalog = {enabled:boolean;demo:boolean;sources:{id:string;name:string;files:number;approved_projection?:boolean}[];
   default_recipe:Recipe|null;budget:{threads:number;memory_mb:number;spill_mb:number;max_rows:number};
   active:string|null;runs:Run[]};
 const $ = <T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -215,7 +215,7 @@ async function initialize(){
   if(!catalog.enabled)return;
   $("demo-explanation").hidden=!catalog.demo;$("formula-demo").hidden=!catalog.demo;
   $("budget").textContent=fmt(catalog.budget.threads)+" threads · "+fmt(catalog.budget.memory_mb)+" MB engine buffer · "+fmt(catalog.budget.spill_mb)+" MB spill limit.";
-  for(const id of ["left-source","right-source"]){$(id).replaceChildren();for(const source of catalog.sources){const option=el("option",source.name);option.value=source.id;$(id).append(option);}}
+  for(const id of ["left-source","right-source"]){$(id).replaceChildren();for(const source of catalog.sources){const option=el("option",source.name+(source.approved_projection?" · approved columns":""));option.value=source.id;$(id).append(option);}}
   if(catalog.sources[1])set("right-source",catalog.sources[1].id);
   if(catalog.default_recipe)fillRecipe(catalog.default_recipe);
   const last=catalog.runs.find(r=>r.status==="succeeded");if(last)result(await request<Run>("/api/parquet/runs/"+last.id));
