@@ -6,8 +6,9 @@ does not discover files, load arbitrary code or SQL, or claim file identity.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
-from duckdb_engine import EngineError, EXACT, INTEGER_BOUNDS, MAX_COLUMNS, MAX_GROUPS, ParquetEngine
+from duckdb_engine import EngineError, EXACT, INTEGER_BOUNDS, MAX_COLUMNS, MAX_GROUPS, ParquetEngine, SUPPORTED, OPS
 
 
 def _names(values, name, maximum, *, empty=False):
@@ -168,7 +169,119 @@ class DifferenceRecipe:
         return self.join._run(engine,left_id,right_id,self)
 
 
+@dataclass(frozen=True)
+class InputFilter:
+    """One exact typed predicate on a named input, before matching."""
+    side: str
+    column: str
+    dtype: str
+    operator: str
+    value: str | bool | None
+
+    def __post_init__(self):
+        if self.side not in ("left","right"):
+            raise EngineError("Filter must name a left or right input.")
+        _names([self.column],"filter column",1)
+        if not isinstance(self.dtype,str) or self.dtype not in SUPPORTED:
+            raise EngineError("Filter requires an exact supported source type.")
+        if not isinstance(self.operator,str):
+            raise EngineError("Choose a supported filter operator.")
+        op=self.operator
+        if op in ("is_null","not_null"):
+            if self.value is not None:
+                raise EngineError("Null filters do not accept a value.")
+        elif op not in OPS:
+            raise EngineError("Choose a supported filter operator.")
+        elif self.dtype in INTEGER_BOUNDS:
+            if not isinstance(self.value,str) or not re.fullmatch(r"[+-]?[0-9]{1,20}",self.value):
+                raise EngineError("Integer filters require exact decimal text.")
+            lo,hi=INTEGER_BOUNDS[self.dtype]
+            if not lo <= int(self.value) <= hi:
+                raise EngineError("Integer filter value exceeds the declared type.")
+        elif self.dtype=="VARCHAR":
+            if op not in ("eq","ne") or not isinstance(self.value,str) or len(self.value)>4096 or "\n" in self.value or "\r" in self.value:
+                raise EngineError("Text filters support equality/inequality and at most 4096 single-line characters.")
+        elif self.dtype=="BOOLEAN":
+            if op not in ("eq","ne") or type(self.value) is not bool:
+                raise EngineError("Boolean filters require true or false.")
+        else:
+            raise EngineError("Floating-point fields only support NULL filters.")
+
+    def to_dict(self):
+        return {"side":self.side,"column":self.column,"dtype":self.dtype,
+                "operator":self.operator,"value":self.value}
+
+    @classmethod
+    def from_dict(cls,data):
+        if not isinstance(data,dict) or set(data)!={"side","column","dtype","operator","value"}:
+            raise EngineError("Incomplete or unsupported input filter.")
+        return cls(**data)
+
+    def apply(self,engine,ident):
+        dataset=engine._get(ident)
+        if dict(dataset.columns).get(self.column)!=self.dtype:
+            raise EngineError("Required filter column or exact type changed.")
+        return engine.filter(ident,self.column,self.operator,self.value)
+
+
+@dataclass(frozen=True)
+class FilteredRecipe:
+    """Version 3: one or two explicit input-stage filters, then v1/v2."""
+    recipe: JoinRecipe | DifferenceRecipe
+    filters: tuple[InputFilter,...]
+
+    def __post_init__(self):
+        if not isinstance(self.recipe,(JoinRecipe,DifferenceRecipe)):
+            raise EngineError("Filtered recipe must contain a version-1 or version-2 recipe.")
+        if (not isinstance(self.filters,(list,tuple)) or not 1<=len(self.filters)<=2
+                or any(not isinstance(f,InputFilter) for f in self.filters)
+                or len({f.side for f in self.filters})!=len(self.filters)):
+            raise EngineError("Choose at most one filter per input.")
+        object.__setattr__(self,"filters",tuple(sorted(self.filters,key=lambda f: f.side)))
+
+    @property
+    def left_columns(self):
+        return self.recipe.left_columns
+
+    def to_dict(self):
+        return {"version":3,"kind":"filter_inputs_then_join","recipe":self.recipe.to_dict(),
+                "filters":[f.to_dict() for f in self.filters]}
+
+    @classmethod
+    def from_dict(cls,data):
+        if (not isinstance(data,dict) or set(data)!={"version","kind","recipe","filters"}
+                or type(data["version"]) is not int or data["version"]!=3
+                or data["kind"]!="filter_inputs_then_join" or not isinstance(data["filters"],list)
+                or not 1<=len(data["filters"])<=2):
+            raise EngineError("Unsupported or incomplete filtered recipe.")
+        base=data["recipe"]
+        if not isinstance(base,dict) or type(base.get("version")) is not int or base["version"] not in (1,2):
+            raise EngineError("Filtered recipe requires a version-1 or version-2 join.")
+        return cls(parse_recipe(base),tuple(InputFilter.from_dict(f) for f in data["filters"]))
+
+    def run(self,engine,left_id,right_id):
+        if not isinstance(engine,ParquetEngine):
+            raise EngineError("Supply a registered ParquetEngine.")
+        left,right=engine._get(left_id),engine._get(right_id)
+        original=[left.rows,right.rows]
+        before=set(engine._datasets)
+        try:
+            inputs={"left":left,"right":right}
+            for f in self.filters:
+                inputs[f.side]=f.apply(engine,inputs[f.side].id)
+            result=self.recipe.run(engine,inputs["left"].id,inputs["right"].id)
+            result["eligible_rows"]=result["input_rows"]
+            result["input_rows"]=original
+            return result
+        except BaseException:
+            for ident in set(engine._datasets)-before:
+                del engine._datasets[ident]
+            raise
+
+
 def parse_recipe(data):
+    if isinstance(data,dict) and type(data.get("version")) is int and data["version"]==3:
+        return FilteredRecipe.from_dict(data)
     if isinstance(data,dict) and type(data.get("version")) is int and data["version"]==2:
         return DifferenceRecipe.from_dict(data)
     return JoinRecipe.from_dict(data)

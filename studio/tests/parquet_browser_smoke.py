@@ -122,6 +122,36 @@ def main():
             expect(page.locator("#sum-column-selected")).to_contain_text("amount_cents")
             expect(page.locator("#notice")).to_contain_text("Recipe loaded")
             if screenshot:page.screenshot(path=screenshot.with_name(screenshot.stem+"-precision.png"),full_page=True)
+            # Exact pre-match predicate is saved as decimal text and survives reload.
+            page.locator("#left-filter-column").select_option("campaign_id")
+            page.locator("#left-filter-value").fill("9007199254740993")
+            expect(page.locator("#run")).to_be_enabled()
+            with page.expect_download() as download:
+                page.locator("#download").click()
+            filtered=json.loads(download.value.path().read_text())
+            assert filtered=={"version":3,"kind":"filter_inputs_then_join","recipe":saved,
+                              "filters":[{"side":"left","column":"campaign_id","dtype":"BIGINT","operator":"eq","value":"9007199254740993"}]}
+            page.locator("#left-filter-column").select_option("")
+            page.locator("#load-file").set_input_files({"name":"filtered.json","mimeType":"application/json","buffer":json.dumps(filtered).encode()})
+            expect(page.locator("#left-filter-value")).to_have_value("9007199254740993")
+            expect(page.locator("#run")).to_be_enabled()
+            page.locator("#run").click()
+            expect(page.locator("#run-evidence")).to_contain_text("ELIGIBLE LEFT / RIGHT ROWS",timeout=15000)
+            expect(page.locator("#run")).to_be_enabled()
+            assert {tuple(row.locator("td").all_text_contents()) for row in page.locator("#aggregate-table tbody tr").all()}=={
+                ("9007199254740993","B","2","3")}
+            with page.expect_download() as download:
+                page.locator("#displayed-summary").click()
+            filter_summary=json.loads(download.value.path().read_text())
+            assert filter_summary["evidence"]["input_rows"]==[4,2] and filter_summary["evidence"]["eligible_rows"]==[2,2]
+            assert "9007199254740993" not in json.dumps(filter_summary)
+            page.locator("#left-source").select_option("header_orders")
+            expect(page.locator("#left-source")).to_be_enabled()
+            expect(page.locator("#schema-status")).to_contain_text("pre-match filter")
+            expect(page.locator("#run")).to_be_disabled()
+            page.locator("#load-file").set_input_files({"name":"v1.json","mimeType":"application/json","buffer":json.dumps(saved).encode()})
+            expect(page.locator("#left-filter-column")).to_have_value("")
+
             page.locator("#left-source").select_option("header_orders")
             expect(page.locator("#right-source")).to_be_enabled()
             page.locator("#right-source").select_option("header_mapping")

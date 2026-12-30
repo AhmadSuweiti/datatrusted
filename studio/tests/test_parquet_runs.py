@@ -343,3 +343,51 @@ def test_typed_source_projection_through_catalog_http(tmp_path):
         entries[0]["projection"]=value
         path.write_text(json.dumps({"sources":entries}))
         with pytest.raises(RunRequestError):load_catalog(path)
+
+
+def test_filtered_run_counts_export_and_blocked_preserves_result(service):
+    _,port=service
+    rule={"side":"right","column":"region","dtype":"VARCHAR","operator":"eq","value":"North"}
+    data={"version":3,"kind":"filter_inputs_then_join","recipe":DEMO_RECIPE,"filters":[rule]}
+    ident=start(port,payload()|{"recipe":data});good=wait(port,ident)
+    assert good["status"]=="succeeded",good
+    result=good["result"]
+    assert result["input_rows"]==[4,2] and result["eligible_rows"]==[4,1]
+    assert result["join_check"]["unmatched_left"]==2 and result["joined_rows"]==4
+    assert {tuple(r) for r in result["aggregate"]["rows"]}=={("101","North",2,"19500"),("102",None,2,"7500")}
+    status,summary=req(port,"/api/parquet/runs/"+ident+"/summary")
+    assert status==200 and summary["recipe_version"]==3
+    assert summary["evidence"]["eligible_rows"]==[4,1]
+    assert "North" not in json.dumps(summary) and "region" not in json.dumps(summary)
+    assert req(port,"/api/parquet/runs/"+ident+"/executed-recipe")== (200,data)
+    bad=wait(port,start(port,payload()|{"recipe":data|{"filters":[rule|{"dtype":"BIGINT","value":"1"}]}}))
+    assert bad["status"]=="blocked" and bad["result"] is None
+    assert req(port,"/api/parquet/runs/"+ident)[1]==good
+
+
+def test_filter_cannot_bypass_raw_registration_budget(tmp_path):
+    import duckdb
+    from parquet_runs import Source
+    def file(name,query):
+        p=tmp_path/name
+        with duckdb.connect() as c:c.execute(f"COPY ({query}) TO ? (FORMAT PARQUET)",[str(p)])
+        return p.resolve()
+    good=file("good.parquet","SELECT i::BIGINT id,(i<50) eligible FROM range(1000) t(i)")
+    oversized=file("oversized.parquet","SELECT i::BIGINT id,(i<50) eligible FROM range(1200) t(i)")
+    dim=file("dim.parquet","SELECT i::BIGINT id FROM range(50) t(i)")
+    manager=RunManager([Source("good","Good",(good,)),Source("big","Big",(oversized,)),Source("dim","Dim",(dim,))],max_rows=1000)
+    recipe={"version":3,"kind":"filter_inputs_then_join",
+            "recipe":{"version":1,"kind":"join_aggregate","left_columns":["id"],"right_columns":["id"],
+                      "keys":["id"],"how":"inner","cardinality":"one_to_one","group_by":[],"sum_column":None,"max_groups":100},
+            "filters":[{"side":"left","column":"eligible","dtype":"BOOLEAN","operator":"eq","value":True}]}
+    with StudioServer(0,runs=manager) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        port=server.server_port
+        try:
+            body={"left":"good","right":"dim","recipe":recipe}
+            ident=start(port,body);result=wait(port,ident)
+            assert result["status"]=="succeeded" and result["result"]["eligible_rows"]==[50,50]
+            bad=wait(port,start(port,body|{"left":"big"}))
+            assert bad["status"]=="blocked" and bad["result"] is None and "row limit" in bad["error"]
+            assert req(port,"/api/parquet/runs/"+ident)[1]==result
+        finally:server.shutdown();thread.join(timeout=3)

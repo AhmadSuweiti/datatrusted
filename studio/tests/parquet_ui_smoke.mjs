@@ -44,6 +44,17 @@ try{
  const recipeB=await download("selected-recipe");assert.deepEqual(recipeB.group_by,["region"]);
  assert.deepEqual(await download("download"),recipeB);
  assert(!JSON.stringify(first).includes("campaign_id"));
+ await source("right-source","campaigns");
+ $("right-filter-column").value="region";$("right-filter-column").dispatchEvent(new win.Event("change"));
+ $("right-filter-value").value="North";$("right-filter-value").dispatchEvent(new win.Event("input"));
+ const filtered=await download("download");assert.equal(filtered.version,3);
+ assert.deepEqual(filtered.filters,[{side:"right",column:"region",dtype:"VARCHAR",operator:"eq",value:"North"}]);
+ kick();await until(()=>$("run-evidence").textContent.includes("ELIGIBLE LEFT / RIGHT ROWS")&&!$("run").disabled,"filtered run");
+ assert.deepEqual(rows(),[["NULL","2","7500"],["North","2","19500"]]);
+ const filteredSummary=await download("displayed-summary");assert.deepEqual(filteredSummary.evidence.eligible_rows,[4,1]);
+ assert(!JSON.stringify(filteredSummary).includes("North"));
+ $("right-filter-column").value="";$("right-filter-column").dispatchEvent(new win.Event("change"));
+
  // Restore original group order for subsequent precision scenario.
  $("group-by-selected").querySelector("button").click();choose("group-by","campaign_id");choose("group-by","region");
  await source("left-source","precision_orders");await source("right-source","precision_campaigns");kick();

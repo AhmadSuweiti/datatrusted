@@ -1,12 +1,33 @@
 type RecipeBase = {left_columns:string[];right_columns:string[];keys:string[];
   how:string;cardinality:string;group_by:string[];max_groups:number};
-type Recipe = RecipeBase & ({version:1;kind:"join_aggregate";sum_column:string|null} |
+type BaseRecipe = RecipeBase & ({version:1;kind:"join_aggregate";sum_column:string|null} |
  {version:2;kind:"join_difference";difference:{left_column:string;right_column:string;name:string}});
+type Side = "left"|"right";
+type InputFilter = {side:Side;column:string;dtype:string;operator:string;value:string|boolean|null};
+type FilterDraft = Omit<InputFilter,"value"> & {valueText:string};
+type Recipe = BaseRecipe | {version:3;kind:"filter_inputs_then_join";recipe:BaseRecipe;filters:InputFilter[]};
+const sides:Side[]=["left","right"];
+let filters:Partial<Record<Side,FilterDraft>>={};
+const operatorLabels:Record<string,string>={eq:"Equals",ne:"Does not equal",gt:"Greater than",gte:"At least",lt:"Less than",lte:"At most",is_null:"Is NULL",not_null:"Is not NULL"};
+const bounds:Record<string,[bigint,bigint]>={TINYINT:[-128n,127n],SMALLINT:[-32768n,32767n],INTEGER:[-2147483648n,2147483647n],
+ BIGINT:[-(2n**63n),2n**63n-1n],UTINYINT:[0n,255n],USMALLINT:[0n,65535n],UINTEGER:[0n,4294967295n],UBIGINT:[0n,2n**64n-1n]};
+function filterOps(dtype:string):string[]{return [...(dtype in bounds?["eq","ne","gt","gte","lt","lte"]:["VARCHAR","BOOLEAN"].includes(dtype)?["eq","ne"]:[]),"is_null","not_null"];}
+function nullOp(op:string){return ["is_null","not_null"].includes(op);}
+function validFilterValue(f:FilterDraft):boolean{
+ if(!filterOps(f.dtype).includes(f.operator))return false;
+ if(nullOp(f.operator))return true;
+ if(f.dtype in bounds){if(!/^[+-]?[0-9]{1,20}$/.test(f.valueText))return false;const n=BigInt(f.valueText),b=bounds[f.dtype]!;return n>=b[0]&&n<=b[1];}
+ return f.dtype==="BOOLEAN"?["true","false"].includes(f.valueText):f.dtype==="VARCHAR"&&Array.from(f.valueText).length<=4096&&!/[\r\n]/.test(f.valueText);
+}
+function filterWire(f:FilterDraft):InputFilter{
+ return {side:f.side,column:f.column,dtype:f.dtype,operator:f.operator,value:nullOp(f.operator)?null:f.dtype==="BOOLEAN"?f.valueText==="true":f.valueText};
+}
+function filterDraft(f:InputFilter):FilterDraft{return {side:f.side,column:f.column,dtype:f.dtype,operator:f.operator,valueText:f.value===null?"":String(f.value)};}
 type Field = {name:string;dtype:string;encoding:string;role?:string};
 type Cell = string|number|boolean|null|{non_finite:string};
 type Table = {fields:Field[];rows:Cell[][]};
 type Check = {allowed:boolean;rows:number;unmatched_left:number;unmatched_right:number;left_duplicates:number;right_duplicates:number};
-type Result = {input_rows:number[];input_columns:number[];projected_columns:number[];joined_rows:number;
+type Result = {input_rows:number[];eligible_rows?:number[];input_columns:number[];projected_columns:number[];joined_rows:number;
   join_check:Check;aggregate:Table;left_preview:Table;registration_ms:number;recipe_ms:number;capture_ms:number};
 type Run = {id:string;status:string;phase:string;left:string;right:string;created_at:string;recipe?:Recipe;
   elapsed_ms?:number;error?:string;result?:Result|null};
@@ -39,9 +60,37 @@ function candidates(id:Picker):Column[]{
  const output=[...lp,...rp.filter(c=>!lp.some(d=>d.name===c.name))];
  return output.filter(id==="sum-column"?c=>integers.has(c.dtype):exact);
 }
+function renderFilters(){
+ for(const side of sides){
+   const f=filters[side],fields=sourceFields(side+"-source");
+   const select=$<HTMLSelectElement>(side+"-filter-column");select.replaceChildren();
+   const none=el("option","No filter");none.value="";select.append(none);
+   for(const c of fields){const option=el("option",JSON.stringify(c.name)+" · "+c.dtype);option.value=c.name;select.append(option);}
+   if(f&&!fields.some(c=>c.name===f.column&&c.dtype===f.dtype)){
+     // Keep stale selections visible; changing a source cannot rewrite the saved type.
+     const stale=el("option",JSON.stringify(f.column)+" · "+f.dtype+" (unavailable)");stale.value=f.column;select.prepend(stale);
+   }
+   select.value=f?.column??"";select.disabled=busy||!schemaReady;
+   $(side+"-filter-fields").hidden=!f;
+   const ops=$<HTMLSelectElement>(side+"-filter-op");ops.replaceChildren();
+   if(f)for(const op of filterOps(f.dtype)){const option=el("option",operatorLabels[op]);option.value=op;ops.append(option);}
+   ops.value=f?.operator??"";ops.disabled=busy||!f;
+   const input=$<HTMLInputElement>(side+"-filter-value");input.value=f?.valueText??"";
+   input.placeholder=f?.dtype==="BOOLEAN"?"true or false":f&&f.dtype in bounds?"Exact decimal integer":"Exact text (blank = empty string)";
+   $(side+"-filter-value-label").hidden=!f||nullOp(f.operator);input.disabled=busy||!f||nullOp(f.operator);
+ }
+}
+function filterProblem():string{
+ for(const side of sides){const f=filters[side];if(!f)continue;
+   if(!sourceFields(side+"-source").some(c=>c.name===f.column&&c.dtype===f.dtype))return side+" pre-match filter: source column or type unavailable. Remove and deliberately reselect.";
+   if(!validFilterValue(f))return side+" pre-match filter: choose a valid exact typed value.";
+ }
+ return "";
+}
 function schemaProblem():string{
  if(!schemaReady)return "Choose two sources and inspect their schemas.";
  if(val("left-source")===val("right-source"))return "Choose two different catalog sources.";
+ const invalidFilter=filterProblem();if(invalidFilter)return invalidFilter;
  for(const id of pickerIds){
    if(val("calculation")==="difference"?id==="sum-column":id==="minuend"||id==="subtrahend")continue;
    const eligible=new Set(candidates(id).map(c=>c.name));
@@ -78,7 +127,7 @@ function renderPicker(id:Picker){
 }
 function renderPickers(){
  const difference=val("calculation")==="difference";$("difference-fields").hidden=!difference;$("sum-column").hidden=difference;
- for(const id of pickerIds)renderPicker(id);
+ for(const id of pickerIds)renderPicker(id);renderFilters();
  const problem=schemaProblem();
  $("schema-status").textContent=schemaReady?(problem||"Projections and typed key choices are compatible. Execution still verifies the files."):"Source schema is not ready.";
  $<HTMLButtonElement>("run").disabled=busy||!!problem;
@@ -108,14 +157,20 @@ async function request<T>(path:string,body?:object):Promise<T>{
  const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Datatrusted-Studio":"1"},body:JSON.stringify(body)});
  const data=await r.json();if(!r.ok)throw new HttpError(r.status,data.error||"Request failed.");return data as T;
 }
-function readRecipe():Recipe{
+function readBaseRecipe():BaseRecipe{
  const base:RecipeBase={left_columns:names("left-columns"),right_columns:names("right-columns"),
  keys:names("keys"),how:val("how"),cardinality:val("cardinality"),group_by:names("group-by"),max_groups:Number(val("max-groups"))};
  return val("calculation")==="difference"?{...base,version:2,kind:"join_difference",
    difference:{left_column:selected.minuend[0]??"",right_column:selected.subtrahend[0]??"",name:val("difference-name")}}:
    {...base,version:1,kind:"join_aggregate",sum_column:selected["sum-column"][0]??null};
 }
-function fillRecipe(r:Recipe){
+function readRecipe():Recipe{
+ const base=readBaseRecipe(),active=sides.flatMap(s=>filters[s]?[filterWire(filters[s]!)]:[]);
+ return active.length?{version:3,kind:"filter_inputs_then_join",recipe:base,filters:active}:base;
+}
+function fillRecipe(data:Recipe){
+ filters={};if(data.version===3)for(const f of data.filters)filters[f.side]=filterDraft(f);
+ const r=data.version===3?data.recipe:data;
  selected["left-columns"]=[...r.left_columns];selected["right-columns"]=[...r.right_columns];
  selected.keys=[...r.keys];selected["group-by"]=[...r.group_by];
  if(r.version===1){
@@ -153,28 +208,30 @@ function result(r:Run){
  const index=v.aggregate.fields.findIndex(f=>f.role==="contribution");
  if(index>=0){
    const contributed=v.aggregate.rows.reduce((a,r)=>a+(r[index] as number),0);
-   if(r.recipe?.version===2)$("result-note").textContent+=" · Sum of left "+JSON.stringify(r.recipe.difference.left_column)+" − right "+JSON.stringify(r.recipe.difference.right_column);
+   const base=r.recipe?.version===3?r.recipe.recipe:r.recipe;
+   if(base?.version===2)$("result-note").textContent+=" · Sum of left "+JSON.stringify(base.difference.left_column)+" − right "+JSON.stringify(base.difference.right_column);
    $("result-note").textContent+=" · "+fmt(contributed)+" of "+fmt(v.joined_rows)+" rows contributed. "+(contributed<v.joined_rows?"Partial formula coverage; unknown operands are excluded, not zero.":"Every joined row contributed.");
    if(contributed<v.joined_rows)$("result-badge").textContent="Checked join · partial formula";
- }else if(v.aggregate.fields.some(f=>f.role==="sum"))$("result-note").textContent+=" · v1 sum ignores NULL inputs; contribution count is not measured.";
+ }else if(v.aggregate.fields.some(f=>f.role==="sum"))$("result-note").textContent+=" · Sum ignores NULL inputs; contribution count is not measured.";
  table("aggregate-table",v.aggregate);table("preview-table",v.left_preview);
- $("preview-note").textContent="Captured left input during this run. Unordered preview of selected columns; NULL differs from NaN/Infinity.";
+ $("preview-note").textContent="Captured original left input before any filters during this run. Unordered preview of selected columns; NULL differs from NaN/Infinity.";
 }
 function status(r:Run){
  selectedRun=r.id;selectedTerminal=terminal(r);
  $<HTMLButtonElement>("selected-summary").disabled=!selectedTerminal;
  $<HTMLButtonElement>("selected-recipe").disabled=!selectedTerminal;
- $("selected-export-note").textContent="Selected run "+r.id.slice(0,8)+" · "+r.status+". Summary contains counts and timing; review before sharing. Executed recipe contains field names and is for local use.";
+ $("selected-export-note").textContent="Selected run "+r.id.slice(0,8)+" · "+r.status+". Summary contains counts and timing; review before sharing. Executed recipe may contain field names and filter values; local use only.";
  const root=$("run-status");root.replaceChildren(el("strong",r.phase,r.status==="blocked"||r.status==="failed"?"status-error":r.status==="succeeded"?"good-text":""),
    el("small",r.left+" → "+r.right+" · Run "+r.id.slice(0,8)));
  if(r.error)root.append(el("p",r.error,"status-error"));
  const evidence=$("run-evidence");evidence.replaceChildren();
  if(r.status==="succeeded"&&r.result){
    const v=r.result,c=v.join_check,metrics=el("div","","run-metrics");
-   metrics.append(metric("LEFT / RIGHT ROWS",v.input_rows.map(fmt).join(" / ")),metric("JOINED ROWS",fmt(v.joined_rows)),
+   metrics.append(metric("RAW LEFT / RIGHT ROWS",v.input_rows.map(fmt).join(" / ")),metric("JOINED ROWS",fmt(v.joined_rows)),
      metric("PROJECTED COLUMNS",v.projected_columns.map(fmt).join(" / ")),metric("RECIPE",fmt(v.recipe_ms)+" ms","Checks + join + aggregation"),
      metric("REGISTER",fmt(v.registration_ms)+" ms","Input schema and counts"),metric("CAPTURE",fmt(v.capture_ms)+" ms","Bounded result + preview"));
-   evidence.append(metrics,el("p","Unmatched rows: "+fmt(c.unmatched_left)+" left / "+fmt(c.unmatched_right)+" right. Duplicate key rows: "+fmt(c.left_duplicates)+" left / "+fmt(c.right_duplicates)+" right.","help"));
+   if(v.eligible_rows)metrics.append(metric("ELIGIBLE LEFT / RIGHT ROWS",v.eligible_rows.map(fmt).join(" / "),"After pre-match filters"));
+   evidence.append(metrics,el("p",(v.eligible_rows?"Unmatched rows among eligible inputs: ":"Unmatched rows: ")+fmt(c.unmatched_left)+" left / "+fmt(c.unmatched_right)+" right. Duplicate key rows: "+fmt(c.left_duplicates)+" left / "+fmt(c.right_duplicates)+" right.","help"));
    result(r);
  }else if((r.status==="blocked"||r.status==="failed")&&displayed){
    evidence.append(el("p","No result from this attempt. The last displayed successful result is preserved below.","help"));
@@ -214,7 +271,7 @@ async function initialize(){
   $("disabled").hidden=catalog.enabled;$("large-workspace").hidden=!catalog.enabled;
   if(!catalog.enabled)return;
   $("demo-explanation").hidden=!catalog.demo;$("formula-demo").hidden=!catalog.demo;
-  $("budget").textContent=fmt(catalog.budget.threads)+" threads · "+fmt(catalog.budget.memory_mb)+" MB engine buffer · "+fmt(catalog.budget.spill_mb)+" MB spill limit.";
+  $("budget").textContent=fmt(catalog.budget.threads)+" threads · "+fmt(catalog.budget.memory_mb)+" MB engine buffer · "+fmt(catalog.budget.spill_mb)+" MB spill limit · "+fmt(catalog.budget.max_rows)+" raw rows/source max.";
   for(const id of ["left-source","right-source"]){$(id).replaceChildren();for(const source of catalog.sources){const option=el("option",source.name+(source.approved_projection?" · approved columns":""));option.value=source.id;$(id).append(option);}}
   if(catalog.sources[1])set("right-source",catalog.sources[1].id);
   if(catalog.default_recipe)fillRecipe(catalog.default_recipe);
@@ -241,7 +298,7 @@ async function exportRun(id:string,kind:"summary"|"executed-recipe"){
    saveJson(data,"datatrusted-"+kind+"-"+id+".json");
  }catch(e){note(e instanceof Error?e.message:"Run export unavailable.",true);}
 }
-$("download").addEventListener("click",()=>saveJson(readRecipe(),"datatrusted-recipe-template.json"));
+$("download").addEventListener("click",()=>{if(sides.some(side=>filters[side]&&!validFilterValue(filters[side]!))){note("Choose valid exact filter values before saving.",true);return;}saveJson(readRecipe(),"datatrusted-recipe-template.json");});
 $("selected-summary").addEventListener("click",()=>{if(selectedTerminal)void exportRun(selectedRun,"summary");});
 $("selected-recipe").addEventListener("click",()=>{if(selectedTerminal)void exportRun(selectedRun,"executed-recipe");});
 $("displayed-summary").addEventListener("click",()=>void exportRun(displayed,"summary"));
@@ -250,7 +307,16 @@ $("load").addEventListener("click",()=>$<HTMLInputElement>("load-file").click())
 $("load-file").addEventListener("change",e=>{const input=e.target as HTMLInputElement,file=input.files?.[0];if(!file||busy)return;
  void(async()=>{try{
    if(file.size>2_100_000)throw Error("Recipe file exceeds 2.1 MB.");
-   const data=JSON.parse(await file.text()) as Recipe;
+   const loaded=JSON.parse(await file.text()) as Recipe;
+   const data=loaded?.version===3?loaded.recipe:loaded;
+   if(loaded?.version===3){
+     if(loaded.kind!=="filter_inputs_then_join"||Object.keys(loaded).length!==4||!Array.isArray(loaded.filters)||!loaded.filters.length||loaded.filters.length>2||
+       new Set(loaded.filters.map(f=>f?.side)).size!==loaded.filters.length||
+       loaded.filters.some(f=>!f||typeof f!=="object"||Object.keys(f).length!==5||!sides.includes(f.side)||typeof f.column!=="string"||!f.column.trim()||Array.from(f.column).length>160||
+         ![...integers,"VARCHAR","BOOLEAN","FLOAT","DOUBLE"].includes(f.dtype)||typeof f.operator!=="string"||
+         (nullOp(f.operator)?f.value!==null:f.dtype==="BOOLEAN"?typeof f.value!=="boolean":typeof f.value!=="string")||!validFilterValue(filterDraft(f))))
+       throw Error("Unsupported input filter recipe.");
+   }
    const name=(n:unknown):n is string=>typeof n==="string"&&!!n.trim()&&Array.from(n).length<=160;
    if(!data||typeof data!=="object"||!((data.version===1&&data.kind==="join_aggregate")||
         (data.version===2&&data.kind==="join_difference")))throw Error("Unsupported recipe version.");
@@ -263,7 +329,7 @@ $("load-file").addEventListener("change",e=>{const input=e.target as HTMLInputEl
           ![data.difference.left_column,data.difference.right_column,data.difference.name].every(name)))||
         data.keys.length>8||data.group_by.length>8||[data.left_columns,data.right_columns,data.keys,data.group_by].some(x=>new Set(x.map(n=>n.toLowerCase())).size!==x.length)||!Number.isInteger(data.max_groups)||data.max_groups<1||data.max_groups>1000)
       throw Error("Unsupported recipe file.");
-   fillRecipe(data);note("Recipe loaded. Choose the catalog sources before running.");
+   fillRecipe(loaded);note("Recipe loaded. Choose the catalog sources before running.");
  }catch(err){note(err instanceof Error?err.message:"Invalid recipe.",true);}finally{input.value="";}})();
 });
 window.addEventListener("pagehide",()=>{if(timer!==undefined)window.clearTimeout(timer);watching="";});
@@ -276,6 +342,15 @@ $("formula-demo").addEventListener("click",()=>{
   difference:{left_column:"revenue_cents",right_column:"cost_cents",name:"profit_cents"}});
  void inspectSchemas();
 });
+for(const side of sides){
+ $(side+"-filter-column").addEventListener("change",()=>{
+   const column=val(side+"-filter-column"),c=sourceFields(side+"-source").find(c=>c.name===column);
+   if(!c)delete filters[side];else filters[side]={side,column:c.name,dtype:c.dtype,operator:filterOps(c.dtype)[0]!,valueText:c.dtype==="BOOLEAN"?"true":""};
+   renderPickers();
+ });
+ $(side+"-filter-op").addEventListener("change",()=>{const f=filters[side];if(f){f.operator=val(side+"-filter-op");renderPickers();}});
+ $(side+"-filter-value").addEventListener("input",()=>{const f=filters[side];if(f){f.valueText=val(side+"-filter-value");const problem=schemaProblem();$("schema-status").textContent=problem||"Typed recipe choices are compatible. Execution still verifies the files.";$<HTMLButtonElement>("run").disabled=busy||!!problem;}});
+}
 $("calculation").addEventListener("change",()=>renderPickers());
 $("difference-name").addEventListener("input",()=>renderPickers());
 for(const id of pickerIds)$(id+"-search").addEventListener("input",()=>renderPicker(id));

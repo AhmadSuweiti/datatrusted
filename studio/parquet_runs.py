@@ -205,6 +205,8 @@ class RunManager:
                       "join_check":{k:check[k] for k in allowed_keys},
                       "aggregate":{"groups":len(aggregate["rows"]),"exact":aggregate["exact"],
                                    "contributing_rows":contribution}}
+            if "eligible_rows" in result:
+                evidence["eligible_rows"]=list(result["eligible_rows"])
             timings.update(registration_ms=result["registration_ms"],
                            recipe_ms=result["recipe_ms"],capture_ms=result["capture_ms"])
         return {"summary_version":1,"kind":"datatrusted_studio_run_summary",
@@ -333,7 +335,7 @@ class RunManager:
             if any(_fingerprint(p)!=fingerprint for p,fingerprint in initial.items()):
                 raise EngineError("A configured source changed during execution.")
             capture_ms=round((perf_counter()-t)*1000,2)
-            return {"input_rows":executed["input_rows"],"input_columns":[len(l.columns),len(r.columns)],
+            return {"input_rows":executed["input_rows"],**({"eligible_rows":executed["eligible_rows"]} if "eligible_rows" in executed else {}),"input_columns":[len(l.columns),len(r.columns)],
                     "projected_columns":executed["projected_columns"],"joined_rows":executed["joined_rows"],
                     "join_check":executed["join_check"],"aggregate":aggregate,"left_preview":preview,
                     "registration_ms":registration_ms,"recipe_ms":recipe_ms,"capture_ms":capture_ms}

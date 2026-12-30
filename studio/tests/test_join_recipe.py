@@ -142,3 +142,47 @@ def test_difference_widen_before_subtract_and_empty_result(tmp_path):
         assert aggregate_wire(result["output_schema"],result["result"])["rows"]==[[1,1,str(expected)]]
         result=DifferenceRecipe.from_dict(data|{"how":"inner"}).run(e,l.id,n.id)
         assert result["result"]["rows"]==[(0,0,None)]
+
+
+def test_filtered_recipe_preserves_parent_grain_and_exact_types(tmp_path):
+    from join_recipe import parse_recipe
+    a=parquet(tmp_path,"proposals","SELECT i::BIGINT id FROM range(1,5) t(i)")
+    b=parquet(tmp_path,"tasks","SELECT * FROM (VALUES (1::BIGINT,1::BIGINT,'open'),(1,2,'closed'),(2,3,'closed'),(4,4,NULL)) t(id,task,status)")
+    base={"version":1,"kind":"join_aggregate","left_columns":["id"],"right_columns":["id","task"],
+          "keys":["id"],"how":"left","cardinality":"one_to_many","group_by":["id","task"],"sum_column":None,"max_groups":100}
+    pred={"side":"right","column":"status","dtype":"VARCHAR","operator":"eq","value":"open"}
+    data={"version":3,"kind":"filter_inputs_then_join","recipe":base,"filters":[pred]}
+    r=parse_recipe(json.loads(json.dumps(data)))
+    assert r.to_dict()==data
+    with ParquetEngine() as e:
+        l,rr=e.register(a),e.register(b)
+        result=r.run(e,l.id,rr.id)
+        assert result["input_rows"]==[4,4] and result["eligible_rows"]==[4,1]
+        assert result["joined_rows"]==4 and result["join_check"]["unmatched_left"]==3
+        assert set(result["result"]["rows"])=={(1,1,1),(2,None,1),(3,None,1),(4,None,1)}
+        inner=parse_recipe(data|{"recipe":base|{"how":"inner"}}).run(e,l.id,rr.id)
+        assert inner["joined_rows"]==1 and inner["result"]["rows"]==[(1,1,1)]
+        before=set(e._datasets)
+        with pytest.raises(EngineError,match="exact type changed"):
+            parse_recipe(data|{"filters":[pred|{"dtype":"BIGINT","value":"1"}]}).run(e,l.id,rr.id)
+        assert set(e._datasets)==before
+    for invalid in (pred|{"operator":"raw_sql"},pred|{"dtype":"BIGINT","value":1},
+                    pred|{"dtype":"BIGINT","value":"9223372036854775808"},pred|{"operator":"not_null"},
+                    pred|{"side":"output"},pred|{"dtype":"DOUBLE","value":"1"}):
+        with pytest.raises(EngineError):parse_recipe(data|{"filters":[invalid]})
+    with pytest.raises(EngineError):parse_recipe(data|{"filters":[pred,pred]})
+    with pytest.raises(EngineError):parse_recipe(data|{"recipe":data})
+
+
+def test_filtered_difference_wide_integer_and_null(tmp_path):
+    from join_recipe import parse_recipe
+    a=parquet(tmp_path,"a","SELECT * FROM (VALUES (9007199254740992::BIGINT,'A',10::BIGINT),(9007199254740993,'B',20)) t(id,campaign,revenue_cents)")
+    b=parquet(tmp_path,"b","SELECT * FROM (VALUES (9007199254740992::BIGINT,3::BIGINT,TRUE),(9007199254740993,5,NULL)) t(id,cost_cents,flag)")
+    data={"version":3,"kind":"filter_inputs_then_join","recipe":difference_recipe().to_dict(),
+          "filters":[{"side":"left","column":"id","dtype":"BIGINT","operator":"eq","value":"9007199254740993"},
+                     {"side":"right","column":"flag","dtype":"BOOLEAN","operator":"is_null","value":None}]}
+    with ParquetEngine() as e:
+        l,r=e.register(a),e.register(b)
+        result=parse_recipe(data).run(e,l.id,r.id)
+        assert result["input_rows"]==[2,2] and result["eligible_rows"]==[1,1]
+        assert result["result"]["rows"]==[("B",1,1,15)]

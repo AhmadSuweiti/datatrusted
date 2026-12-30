@@ -210,6 +210,47 @@ recheck the local configured roster. Schema inspection uses Parquet
 registration metadata and does not replace execution-time validation.
 Commas, surrounding spaces and Unicode names round-trip unchanged.
 
+**Filter inputs before matching** adds an explicit version-3 recipe.
+Choose at most one typed predicate per input, then run the existing
+version-1 group/count/sum or version-2 difference recipe. This is a
+pre-match filter, not a post-join WHERE: filtering the right input of a
+left join keeps eligible left records whose matching right records were
+excluded, with NULL right payloads. Ordinary comparisons exclude SQL
+NULL; explicit `is_null` and `not_null` are separate. Integer comparison
+values are saved as exact decimal strings, text is exact, single-line and case
+sensitive (blank means empty string), booleans use JSON true/false, and floats only support NULL
+checks. Each saved predicate binds a side, exact source name and dtype.
+The engine refuses a missing/retyped filter field and validates again
+when executing. A filter-only field need not be projected into output.
+
+The version-3 wrapper contains the untouched v1 or v2 definition and
+1–2 explicit input filters, stored in left-then-right order. For example, filtering the demo campaign
+mapping before a left match:
+
+```json
+{"version":3,"kind":"filter_inputs_then_join",
+ "recipe":{"version":1,"kind":"join_aggregate",
+   "left_columns":["campaign_id","amount_cents"],"right_columns":["campaign_id","region"],
+   "keys":["campaign_id"],"how":"left","cardinality":"many_to_one",
+   "group_by":["region"],"sum_column":"amount_cents","max_groups":100},
+ "filters":[{"side":"right","column":"region","dtype":"VARCHAR","operator":"eq","value":"North"}]}
+```
+
+Run evidence reports raw and eligible rows separately; join checks refer
+to eligible inputs and row counts are joined rows, not distinct business
+entities. The raw registration cap still applies (default 200M rows and
+128 explicit files per source), even when a filter selects very few rows.
+Use non-overlapping input partitions for additive totals: physical-file
+identity checks refuse repeated references to the same file, not copies
+or overlapping snapshots. Results are exact over the supplied roster,
+not proof of source completeness or unique business records.
+The preview is captured from original left input before filtering; only
+the aggregate reflects eligible joined records. Saved/executed recipes
+can contain sensitive filter values; run summaries include counts only,
+never filter field names or comparison values. The explicit range
+partition runner still accepts only v1. No post-join filter or arbitrary
+expression is supported.
+
 **Try fictional profit formula** loads a version-2 join/difference recipe.
 Choose same-unit integer fields (e.g. revenue and cost in cents) from the
 left and right projections, excluding right join keys. The single operation
@@ -450,3 +491,28 @@ python benchmark_taxi_projection_http.py \
 ```
 
 [Measured log, source hashes and exact footer schemas](../benchmarks/columnar/nyc-tlc-2024-2025-projected-http.jsonl).
+
+### Pre-match filter on compact and fragmented Parquet
+
+The same synthetic 1.2M four-column input was stored in one ZSTD Parquet
+file (10 row groups) and 24 ZSTD Parquet files (24 row groups). An approved
+source projection retains the filter-only window field; the v3 recipe
+selects window 23 before matching a unique, eight-row lookup. Both
+layouts match 50,000 eligible rows and all eight exact integer groups
+(6,250 rows per group, total sum 24,975,000).
+
+On the cloud Linux host after generation, one observed HTTP run per
+layout: compact **0.117 s** (registration 13.66 ms, recipe 17.78 ms);
+fragmented **0.161 s** (registration 77.92 ms, recipe 38.10 ms).
+Two threads/512 MB configured engine buffer and 1 GB spill allowance.
+Synthetic, narrow, selected-column inputs; generation excluded, not a
+cold-cache or laptop benchmark. Different file/row-group layouts can
+change timing; this comparison does not establish predicate pushdown.
+The script retains generated inputs in a new directory.
+
+```sh
+cd studio
+python benchmark_filter_http.py --data-dir ./new-filter-layout
+```
+
+[Measured log](../benchmarks/columnar/studio-filter-layout-http.jsonl).

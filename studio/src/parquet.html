@@ -28,6 +28,13 @@
           <form id="large-form">
             <button class="button secondary" id="formula-demo" type="button" hidden>Try fictional profit formula</button>
             <div class="form-row"><label>Left source<select id="left-source"></select></label><label>Right source<select id="right-source"></select></label></div>
+            <section class="filter-fields"><h3>Filter inputs before matching (optional)</h3>
+              <p class="help">These rules select eligible records before the join. A left join still keeps every eligible left record, even when no right record matches. Filter fields need not appear in the output.</p>
+              <div class="form-row"><label>Left input field<select id="left-filter-column"><option value="">No filter</option></select></label><label>Right input field<select id="right-filter-column"><option value="">No filter</option></select></label></div>
+              <div id="left-filter-fields" hidden><label>Left comparison<select id="left-filter-op"></select></label><label id="left-filter-value-label">Left exact value<input id="left-filter-value" type="text"></label></div>
+              <div id="right-filter-fields" hidden><label>Right comparison<select id="right-filter-op"></select></label><label id="right-filter-value-label">Right exact value<input id="right-filter-value" type="text"></label></div>
+              <p class="help">One filter per side. Ordinary comparisons exclude NULL; use the explicit NULL rules. Saved recipes may include filter values.</p>
+            </section>
             <div class="schema-picker" id="left-columns"><label for="left-columns-search">Left columns</label><input id="left-columns-search" type="search" placeholder="Search exact columns"><div id="left-columns-choices" class="column-options"></div><div id="left-columns-selected" class="column-selected"></div></div>
             <div class="schema-picker" id="right-columns"><label for="right-columns-search">Right columns</label><input id="right-columns-search" type="search" placeholder="Search exact columns"><div id="right-columns-choices" class="column-options"></div><div id="right-columns-selected" class="column-selected"></div></div>
             <div class="schema-picker" id="keys"><label for="keys-search">Shared join keys</label><input id="keys-search" type="search" placeholder="Search exact columns"><div id="keys-choices" class="column-options"></div><div id="keys-selected" class="column-selected"></div></div>
@@ -53,7 +60,7 @@
           <div class="run-export">
             <button type="button" id="selected-summary" class="button secondary" disabled>Download selected run summary</button>
             <button type="button" id="selected-recipe" class="button secondary" disabled>Save selected executed recipe (local)</button>
-            <p id="selected-export-note" class="help">Select a completed attempt. Summary exports counts and timing, not labels or data. Recipe exports may include sensitive column names.</p>
+            <p id="selected-export-note" class="help">Select a completed attempt. Summary exports counts and timing, not labels or data. Recipe exports may include sensitive column names and filter values.</p>
           </div>
           <p class="help">This preview reports real phases and measured times, not estimated percentages. No cancellation or scheduling yet.</p>
         </section>
