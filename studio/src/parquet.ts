@@ -48,6 +48,29 @@ const integers=new Set(["TINYINT","SMALLINT","INTEGER","BIGINT","UTINYINT","USMA
 const exact=(c:Column)=>integers.has(c.dtype)||["VARCHAR","BOOLEAN"].includes(c.dtype);
 let schemas:Record<string,{fields:Column[]}>={};
 let schemaReady=false;
+// Local UI acknowledgement, not a source binding or an engine approval.
+let requiresSourceConfirmation=true;
+let confirmedPair:[string,string]|null=null;
+function pairConfirmed():boolean{
+ return !requiresSourceConfirmation||(confirmedPair?.[0]===val("left-source")&&confirmedPair?.[1]===val("right-source"));
+}
+function sourceLabel(id:string):string{
+ const source=catalog?.sources.find(s=>s.id===id);
+ return source?source.name+" ["+source.id+"]"+(source.approved_projection?" · approved columns":""):"Not selected";
+}
+function renderPair(){
+ const left=val("left-source"),right=val("right-source"),confirmed=pairConfirmed();
+ $("source-pair").textContent="Left: "+sourceLabel(left)+" · Right: "+sourceLabel(right);
+ $("pair-status").textContent=confirmed?(requiresSourceConfirmation?"Sources confirmed for this page; the engine will recheck the files.":"Demo sources will be rechecked at execution."):"Confirm the ordered pair. Schema compatibility alone cannot establish which sources you intended.";
+ const button=$<HTMLButtonElement>("confirm-sources");
+ button.hidden=confirmed;button.disabled=busy||!schemaReady||!left||!right||left===right;
+}
+function renderRunControls(){
+ const problem=schemaProblem();
+ $("schema-status").textContent=schemaReady?(problem||"Projections and typed key choices are compatible. Execution still verifies the files."):"Source schema is not ready.";
+ renderPair();
+ $<HTMLButtonElement>("run").disabled=busy||!!problem||!pairConfirmed();
+}
 function sourceFields(id:string):Column[]{return schemas[val(id)]?.fields??[];}
 function candidates(id:Picker):Column[]{
  const l=sourceFields("left-source"),r=sourceFields("right-source");
@@ -128,9 +151,7 @@ function renderPicker(id:Picker){
 function renderPickers(){
  const difference=val("calculation")==="difference";$("difference-fields").hidden=!difference;$("sum-column").hidden=difference;
  for(const id of pickerIds)renderPicker(id);renderFilters();
- const problem=schemaProblem();
- $("schema-status").textContent=schemaReady?(problem||"Projections and typed key choices are compatible. Execution still verifies the files."):"Source schema is not ready.";
- $<HTMLButtonElement>("run").disabled=busy||!!problem;
+ renderRunControls();
 }
 async function inspectSchemas(){
  if(busy)return;
@@ -270,9 +291,10 @@ async function initialize(){
   await refresh();
   $("disabled").hidden=catalog.enabled;$("large-workspace").hidden=!catalog.enabled;
   if(!catalog.enabled)return;
+  requiresSourceConfirmation=!catalog.demo;confirmedPair=null;
   $("demo-explanation").hidden=!catalog.demo;$("formula-demo").hidden=!catalog.demo;
   $("budget").textContent=fmt(catalog.budget.threads)+" threads · "+fmt(catalog.budget.memory_mb)+" MB engine buffer · "+fmt(catalog.budget.spill_mb)+" MB spill limit · "+fmt(catalog.budget.max_rows)+" raw rows/source max.";
-  for(const id of ["left-source","right-source"]){$(id).replaceChildren();for(const source of catalog.sources){const option=el("option",source.name+(source.approved_projection?" · approved columns":""));option.value=source.id;$(id).append(option);}}
+  for(const id of ["left-source","right-source"]){$(id).replaceChildren();for(const source of catalog.sources){const option=el("option",sourceLabel(source.id));option.value=source.id;$(id).append(option);}}
   if(catalog.sources[1])set("right-source",catalog.sources[1].id);
   if(catalog.default_recipe)fillRecipe(catalog.default_recipe);
   const last=catalog.runs.find(r=>r.status==="succeeded");if(last)result(await request<Run>("/api/parquet/runs/"+last.id));
@@ -281,7 +303,7 @@ async function initialize(){
  }catch(e){note(e instanceof Error?e.message:"Could not load local catalog.",true);}
 }
 $("large-form").addEventListener("submit",e=>{
- e.preventDefault();if(busy||schemaProblem())return;historyEpoch++;selectedTerminal=false;$<HTMLButtonElement>("selected-summary").disabled=true;$<HTMLButtonElement>("selected-recipe").disabled=true;controls(true);renderHistory();note("Submitting checked recipe…");
+ e.preventDefault();if(busy||schemaProblem()||!pairConfirmed())return;historyEpoch++;selectedTerminal=false;$<HTMLButtonElement>("selected-summary").disabled=true;$<HTMLButtonElement>("selected-recipe").disabled=true;controls(true);renderHistory();note("Submitting checked recipe…");
  void(async()=>{try{
   const run=await request<Run>("/api/parquet/runs",{left:val("left-source"),right:val("right-source"),recipe:readRecipe()});
   watching=run.id;status(run);void poll(run.id);
@@ -305,6 +327,7 @@ $("displayed-summary").addEventListener("click",()=>void exportRun(displayed,"su
 $("displayed-recipe").addEventListener("click",()=>void exportRun(displayed,"executed-recipe"));
 $("load").addEventListener("click",()=>$<HTMLInputElement>("load-file").click());
 $("load-file").addEventListener("change",e=>{const input=e.target as HTMLInputElement,file=input.files?.[0];if(!file||busy)return;
+ controls(true);
  void(async()=>{try{
    if(file.size>2_100_000)throw Error("Recipe file exceeds 2.1 MB.");
    const loaded=JSON.parse(await file.text()) as Recipe;
@@ -329,12 +352,14 @@ $("load-file").addEventListener("change",e=>{const input=e.target as HTMLInputEl
           ![data.difference.left_column,data.difference.right_column,data.difference.name].every(name)))||
         data.keys.length>8||data.group_by.length>8||[data.left_columns,data.right_columns,data.keys,data.group_by].some(x=>new Set(x.map(n=>n.toLowerCase())).size!==x.length)||!Number.isInteger(data.max_groups)||data.max_groups<1||data.max_groups>1000)
       throw Error("Unsupported recipe file.");
-   fillRecipe(loaded);note("Recipe loaded. Choose the catalog sources before running.");
- }catch(err){note(err instanceof Error?err.message:"Invalid recipe.",true);}finally{input.value="";}})();
+   requiresSourceConfirmation=true;confirmedPair=null;
+   fillRecipe(loaded);note("Recipe loaded. Review and confirm the ordered catalog sources before running.");
+ }catch(err){note(err instanceof Error?err.message:"Invalid recipe.",true);}finally{input.value="";controls(false);}})();
 });
 window.addEventListener("pagehide",()=>{if(timer!==undefined)window.clearTimeout(timer);watching="";});
 $("formula-demo").addEventListener("click",()=>{
  if(busy||!catalog?.demo)return;
+ requiresSourceConfirmation=false;confirmedPair=null;
  set("left-source","formula_revenue");set("right-source","formula_cost");
  for(const picker of pickerIds)set(picker+"-search","");
  fillRecipe({version:2,kind:"join_difference",left_columns:["id","campaign","revenue_cents"],right_columns:["id","cost_cents"],
@@ -349,12 +374,16 @@ for(const side of sides){
    renderPickers();
  });
  $(side+"-filter-op").addEventListener("change",()=>{const f=filters[side];if(f){f.operator=val(side+"-filter-op");renderPickers();}});
- $(side+"-filter-value").addEventListener("input",()=>{const f=filters[side];if(f){f.valueText=val(side+"-filter-value");const problem=schemaProblem();$("schema-status").textContent=problem||"Typed recipe choices are compatible. Execution still verifies the files.";$<HTMLButtonElement>("run").disabled=busy||!!problem;}});
+ $(side+"-filter-value").addEventListener("input",()=>{const f=filters[side];if(f){f.valueText=val(side+"-filter-value");renderRunControls();}});
 }
 $("calculation").addEventListener("change",()=>renderPickers());
 $("difference-name").addEventListener("input",()=>renderPickers());
 for(const id of pickerIds)$(id+"-search").addEventListener("input",()=>renderPicker(id));
 $("refresh-schema").addEventListener("click",()=>void inspectSchemas());
-for(const id of ["left-source","right-source"])$(id).addEventListener("change",()=>{for(const picker of pickerIds)set(picker+"-search","");void inspectSchemas();});
+$("confirm-sources").addEventListener("click",()=>{
+ if(busy||!schemaReady||val("left-source")===val("right-source")||!val("left-source")||!val("right-source"))return;
+ confirmedPair=[val("left-source"),val("right-source")];renderRunControls();
+});
+for(const id of ["left-source","right-source"])$(id).addEventListener("change",()=>{confirmedPair=null;for(const picker of pickerIds)set(picker+"-search","");void inspectSchemas();});
 void initialize();
 export {};

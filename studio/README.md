@@ -264,8 +264,16 @@ No arbitrary expressions, automatic unit inference, division or formula
 chains. Existing version-1 recipes keep their count/sum behavior (which
 ignores NULL inputs and does not report contribution coverage).
 
-Save or load a version-1 or version-2 recipe JSON using **Save recipe template**; a recipe contains structured choices,
-not file paths or bindings. The UI asks the user to pick sources again.
+Save or load a version-1, version-2 or version-3 recipe JSON using
+**Save recipe template** and **Load recipe JSON**. A recipe contains
+structured choices, not file paths or bindings. On a local catalog's
+first use, or after loading any template, review the ordered left/right
+sources (display names and catalog IDs) next to Run and click
+**Confirm these sources**. Changing either source or loading another
+template clears that confirmation, even when the schemas are compatible.
+The built-in prepared demo can run immediately. Confirmation is local to
+the page, not proof of source identity or permission to access a file;
+the engine still verifies the configured files at execution.
 
 Run history distinguishes the selected attempt from the displayed
 successful result. A blocked recipe never replaces an earlier verified

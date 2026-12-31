@@ -57,6 +57,8 @@ jobs:
           python tests/browser_smoke.py python chrome 18766 browser-artifacts/narrow.png 390 844
           python tests/parquet_browser_smoke.py python chrome 18771 browser-artifacts/parquet-desktop.png 1440 1080
           python tests/parquet_browser_smoke.py python chrome 18772 browser-artifacts/parquet-narrow.png 390 844
+          python tests/parquet_binding_browser_smoke.py python chrome 18773 1440
+          python tests/parquet_binding_browser_smoke.py python chrome 18774 390
       - name: Check out exact reviewer source
         uses: actions/checkout@v4
         with:

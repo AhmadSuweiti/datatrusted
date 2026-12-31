@@ -34,6 +34,11 @@ def main():
             print(f"Browser {browser.version}; viewport {width}x{height}",flush=True)
             page=browser.new_page(viewport={"width":width,"height":height},accept_downloads=True)
             errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+            def confirm_sources():
+                expect(page.locator("#run")).to_be_disabled()
+                expect(page.locator("#confirm-sources")).to_be_enabled()
+                page.locator("#confirm-sources").click()
+                expect(page.locator("#run")).to_be_enabled()
             page.goto(base)
             page.get_by_role("link",name="Parquet recipes").click()
             expect(page.get_by_role("heading",name="Run with confidence.")).to_be_visible()
@@ -102,7 +107,7 @@ def main():
             page.locator("#left-source").select_option("precision_orders")
             expect(page.locator("#right-source")).to_be_enabled()
             page.locator("#right-source").select_option("precision_campaigns")
-            expect(page.locator("#run")).to_be_enabled()
+            confirm_sources()
             page.locator("#run").click()
             expect(page.locator("#run-status strong")).to_have_text("Succeeded",timeout=15000)
             expect(page.locator("#result-note")).to_contain_text("Precision fixture")
@@ -125,7 +130,7 @@ def main():
             # Exact pre-match predicate is saved as decimal text and survives reload.
             page.locator("#left-filter-column").select_option("campaign_id")
             page.locator("#left-filter-value").fill("9007199254740993")
-            expect(page.locator("#run")).to_be_enabled()
+            confirm_sources()
             with page.expect_download() as download:
                 page.locator("#download").click()
             filtered=json.loads(download.value.path().read_text())
@@ -134,7 +139,7 @@ def main():
             page.locator("#left-filter-column").select_option("")
             page.locator("#load-file").set_input_files({"name":"filtered.json","mimeType":"application/json","buffer":json.dumps(filtered).encode()})
             expect(page.locator("#left-filter-value")).to_have_value("9007199254740993")
-            expect(page.locator("#run")).to_be_enabled()
+            confirm_sources()
             page.locator("#run").click()
             expect(page.locator("#run-evidence")).to_contain_text("ELIGIBLE LEFT / RIGHT ROWS",timeout=15000)
             expect(page.locator("#run")).to_be_enabled()
@@ -170,7 +175,7 @@ def main():
             choose("keys"," Campaign ID ")
             choose("group-by","مدينة")
             choose("sum-column","Ad, spend")
-            expect(page.locator("#run")).to_be_enabled()
+            confirm_sources()
             with page.expect_download() as download:
                 page.locator("#download").click()
             exact=json.loads(download.value.path().read_text())
@@ -180,6 +185,7 @@ def main():
             page.locator("#sum-column-selected button").click()
             page.locator("#load-file").set_input_files({"name":"exact.json","mimeType":"application/json","buffer":json.dumps(exact).encode()})
             expect(page.locator("#sum-column-selected")).to_contain_text("Ad, spend")
+            confirm_sources()
             with page.expect_download() as download:
                 page.locator("#download").click()
             assert json.loads(download.value.path().read_text())==exact
@@ -212,7 +218,7 @@ def main():
             expect(page.locator("#run")).to_be_disabled()
             page.locator("#load-file").set_input_files({"name":"formula.json","mimeType":"application/json","buffer":json.dumps(formula).encode()})
             expect(page.locator("#difference-name")).to_have_value("profit_cents")
-            expect(page.locator("#run")).to_be_enabled()
+            confirm_sources()
             with page.expect_download() as download:
                 page.locator("#download").click()
             assert json.loads(download.value.path().read_text())==formula

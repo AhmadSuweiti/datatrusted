@@ -252,6 +252,13 @@ class RunManager:
             with self._lock:
                 self._inspecting=False
 
+    def _run_source_label(self,ident):
+        source=self.sources[ident]
+        # Local history must distinguish otherwise identical display labels.
+        if sum(other.name==source.name for other in self.sources.values())>1:
+            return f"{source.name} [{ident}]"
+        return source.name
+
     def start(self,payload):
         from duckdb_engine import EngineError
         from join_recipe import parse_recipe
@@ -270,7 +277,7 @@ class RunManager:
             ident=uuid4().hex
             run={"id":ident,"status":"queued","phase":"Queued",
                  "created_at":datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-                 "left":self.sources[a].name,"right":self.sources[b].name,
+                 "left":self._run_source_label(a),"right":self._run_source_label(b),
                  "recipe":spec.to_dict(),"result":None}
             self._runs[ident]=run
             self._active=ident
