@@ -111,3 +111,13 @@ jobs:
           Set-Location (Join-Path $dest "datatrusted-studio-review")
           & $python -m pip install . -r requirements-review.txt
           & $python studio/review_smoke.py --require-no-node
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Small portable benchmark: exact results, RSS unavailable on Windows.
+          $bench = Join-Path $env:RUNNER_TEMP "studio-http-100k-windows"
+          $result = & $python studio/benchmark_parquet_http.py --rows 100000 --data-dir "$bench"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result | Write-Output
+          $observed = $result | ConvertFrom-Json
+          if (-not $observed.verified -or $null -ne $observed.peak_process_rss_mib -or $observed.rss_collector -ne "unavailable") {
+            throw "Unexpected Windows benchmark verification or RSS metadata."
+          }

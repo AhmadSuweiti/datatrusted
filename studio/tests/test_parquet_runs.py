@@ -391,3 +391,26 @@ def test_filter_cannot_bypass_raw_registration_budget(tmp_path):
             assert bad["status"]=="blocked" and bad["result"] is None and "row limit" in bad["error"]
             assert req(port,"/api/parquet/runs/"+ident)[1]==result
         finally:server.shutdown();thread.join(timeout=3)
+
+
+def test_measured_spill_budget_exhaustion_and_recovery(tmp_path):
+    from benchmark_spill_http import rehearse
+    observed=rehearse(tmp_path)
+    assert observed["reference_verified"]
+    assert observed["success"]["joined_rows"]==3000000
+    assert observed["success"]["max_observed_query_temp_bytes"]>0
+    assert observed["success"]["scratch_removed"]
+    assert observed["failure"]["outcome"]=="failed"
+    assert not observed["failure"]["result_published"]
+    assert observed["failure"]["previous_result_preserved"] and observed["failure"]["scratch_removed"]
+    assert observed["recovery"]["joined_rows"]==100 and observed["recovery"]["scratch_removed"]
+
+
+def test_rss_units_and_unsupported_platform(monkeypatch):
+    import benchmark_metrics as m
+    assert m.rss_mib(262144,"linux")==256.0
+    assert m.rss_mib(268435456,"darwin")==256.0
+    assert m.rss_mib(268435456,"win32") is None
+    monkeypatch.setattr(m.sys,"platform","win32")
+    observed=m.peak_process_rss()
+    assert observed["peak_process_rss_mib"] is None and observed["rss_collector"]=="unavailable"

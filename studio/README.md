@@ -334,7 +334,7 @@ rendering timing and no cold-cache or low-spec hardware claim. This is a
 single measured synthetic local-file run, not a performance guarantee.
 See [exact JSON log](../benchmarks/columnar/studio-http-100m.jsonl).
 
-Reproduce on Linux with the optional DuckDB dependency and core package
+Reproduce with the optional DuckDB dependency and core package
 installed. The directory must not already exist; at least 4 GiB disk
 free. The script uses only generated data and retains its files:
 
@@ -344,6 +344,14 @@ python benchmark_parquet_http.py --data-dir ./new-http-run --rows 100000
 python benchmark_parquet_http.py --data-dir ./new-http-100m --rows 100000000
 ```
 
+The 100K HTTP benchmark is a small synthetic first-use check (requires
+512 MiB free on the generated-fixture volume; larger trials require 4 GiB).
+The benchmark retains its generated inputs. Reported RSS refers to the
+combined benchmark process including generation, not the engine buffer
+or the total machine. Linux `ru_maxrss` is KiB; Darwin reports bytes.
+Unverified collectors (including Windows) report null RSS, not an
+estimate. The small Windows benchmark runs from the extracted reviewer
+archive in CI; prior measured timings remain Linux observations.
 The version-2 formula path is also benchmarked through the actual HTTP
 worker: 100M physical rows × four integer columns, 100k-row dimension,
 2 threads / 512 MB buffer, exact per-row difference and contributing count
@@ -516,3 +524,38 @@ python benchmark_filter_http.py --data-dir ./new-filter-layout
 ```
 
 [Measured log](../benchmarks/columnar/studio-filter-layout-http.jsonl).
+
+### Resource exhaustion and disk spill rehearsal
+
+The ordinary Studio worker retains its 2-thread / 512 MB engine buffer /
+1 GB spill settings. The synthetic-only rehearsal substitutes a 128 MB
+engine buffer and a 256 MB scratch limit, using two independent physical
+Parquet files with 3M shuffled unique keys per side. It verifies all eight
+exact grouped sums and counts and checks that the actual worker spills,
+then repeats the same join with **zero** permitted scratch and verifies
+a typed DuckDB resource failure, no published result, the earlier result
+still intact, and a subsequent small join succeeding. Each worker's
+private scratch directory is removed on close. An engine resource
+exception now gives a safe memory/temporary-storage budget message,
+not raw engine exception text or paths; unrelated query errors remain
+generic.
+
+Observed on the cloud Linux machine, DuckDB 2.0.1: **3M exact matches**,
+peak observed per-query temp footprint 55,476,224 bytes (52.9 MiB),
+peak buffer-manager metric 128,250,654 bytes, with a 256 MB configured
+test scratch limit. No spill allowed: failed and published no result;
+later 100-row run succeeded with zero observed spill. Selective profiling
+was enabled, so timings in the log include that instrumentation.
+The max observed per-query metric is not the sum of every query or
+whole-process RSS. The actual scratch-volume free space is checked in
+this rehearsal, not inferred from the generated-data path. Successful
+query metrics only; no failure peak measurement, raw profile, source
+path, or query is retained. This is a constrained engine test, not a
+128 MB process-memory or physical low-end laptop guarantee.
+
+```sh
+cd studio
+python benchmark_spill_http.py --data-dir ./new-spill-trial
+```
+
+[Measured log](../benchmarks/columnar/studio-spill-http.jsonl).

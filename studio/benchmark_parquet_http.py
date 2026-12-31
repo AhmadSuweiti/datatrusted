@@ -2,7 +2,6 @@
 from pathlib import Path
 import argparse
 import json
-import resource
 import shutil
 from threading import Thread
 from time import perf_counter,sleep
@@ -10,6 +9,7 @@ from urllib.request import ProxyHandler,Request,build_opener
 
 import duckdb
 
+from benchmark_metrics import peak_process_rss
 from parquet_runs import RunManager,load_catalog
 from server import StudioServer
 
@@ -24,7 +24,8 @@ def main():
     root=a.data_dir.absolute()
     if root.exists() or root.is_symlink() or any(c in str(root) for c in "*?[]"):
         p.error("data-dir must be fresh")
-    if shutil.disk_usage(root.parent).free<4*1024**3:p.error("require 4 GiB free disk")
+    if shutil.disk_usage(root.parent).free<(512*1024**2 if a.rows==100_000 else 4*1024**3):
+        p.error("require 512 MiB free disk for the 100K trial, or 4 GiB for larger trials")
     root.mkdir(mode=0o700); (root/"spill").mkdir()
     fact,dim=root/"facts.parquet",root/"dimension.parquet"
     t=perf_counter()
@@ -92,7 +93,7 @@ def main():
                   "http_wall_s":round(elapsed,4),"worker_elapsed_ms":result["elapsed_ms"],
                   "registration_ms":data["registration_ms"],"recipe_ms":data["recipe_ms"],
                   "capture_ms":data["capture_ms"],"polls":polls,"phases":phases,
-                  "threads":2,"buffer_mb":512,"peak_process_rss_mib":round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1),
+                  "threads":2,"buffer_mb":512,**peak_process_rss(),
                   "groups":len(expected),"recipe_version":spec["version"],"verified":True}),flush=True)
         finally:
             server.shutdown();t.join(timeout=3)

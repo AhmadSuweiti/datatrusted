@@ -146,6 +146,11 @@ class RunManager:
         self._closed=False
         self._worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix="studio-parquet")
 
+    def _new_engine(self):
+        """Private construction boundary; production budgets stay fixed."""
+        from duckdb_engine import ParquetEngine
+        return ParquetEngine(threads=2,memory_mb=512,temp_mb=1024,max_rows=self.max_rows)
+
     def active(self):
         with self._lock:
             return self._active is not None
@@ -219,7 +224,7 @@ class RunManager:
 
     def schemas(self,payload):
         """Bounded metadata for two configured sources; never a run approval."""
-        from duckdb_engine import EngineError,ParquetEngine
+        from duckdb_engine import EngineError
         if not isinstance(payload,dict) or set(payload)!={"left","right"}:
             raise RunRequestError("Choose two configured sources.")
         ids=(payload["left"],payload["right"])
@@ -231,7 +236,7 @@ class RunManager:
                 raise RunRequestError("Wait for the active recipe or schema inspection.",409)
             self._inspecting=True
         try:
-            with ParquetEngine(threads=2,memory_mb=512,temp_mb=1024,max_rows=self.max_rows) as engine:
+            with self._new_engine() as engine:
                 result={}
                 for ident in dict.fromkeys(ids):
                     source=self.sources[ident]
@@ -306,7 +311,7 @@ class RunManager:
                 self._active=None
 
     def _run_recipe(self,ident,left,right,spec):
-        from duckdb_engine import EngineError,ParquetEngine,_fingerprint
+        from duckdb_engine import EngineError,_fingerprint
         from duckdb_wire import aggregate_wire,preview_wire
         # New engine every run, owned exclusively by the background worker.
         # A repeat run cannot exhaust the Python handle registry. Capture
@@ -317,7 +322,7 @@ class RunManager:
             if p.resolve()!=p or not p.is_file():
                 raise EngineError("A configured Parquet path changed; restart with a verified catalog.")
             initial[p]=_fingerprint(p)
-        with ParquetEngine(threads=2,memory_mb=512,temp_mb=1024,max_rows=self.max_rows) as engine:
+        with self._new_engine() as engine:
             t=perf_counter()
             l=engine.register_files(left.files,projection=left.projection); r=engine.register_files(right.files,projection=right.projection)
             registration_ms=round((perf_counter()-t)*1000,2)

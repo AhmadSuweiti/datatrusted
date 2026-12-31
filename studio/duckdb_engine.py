@@ -144,6 +144,8 @@ class ParquetEngine:
         self._check(sources)
         try:
             result = self._con.execute(sql, list(params)).fetchall()
+        except duckdb.OutOfMemoryException as exc:
+            raise EngineError("Memory or temporary storage budget exhausted; narrow or partition the inputs and retry.") from exc
         except duckdb.Error as exc:
             raise EngineError("DuckDB query failed; check data types, file integrity and resource budget.") from exc
         self._check(sources)
