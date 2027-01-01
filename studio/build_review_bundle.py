@@ -13,7 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT=Path(__file__).resolve().parents[1]
 PREFIX="datatrusted-studio-review"
-ASSETS=("index.html","parquet.html","app.js","parquet.js","style.css")
+ASSETS=("index.html","parquet.html","app.js","parquet.js","style.css","flow.html","flow.js","flow.css")
 RUNTIME_PINS=("pandas==3.1.2","numpy==2.6.0","duckdb==2.0.1")
 
 QUICKSTART=r"""# Datatrusted Studio: draft reviewer build
@@ -53,8 +53,9 @@ been validated.
 
 ## Try these three examples
 
-1. In CSV workbench, load the fictional example, inspect its audit and
-   try the checked join/filter.
+1. On the Flow canvas, load the fictional sample and click Run flow.
+   Inspect its linked datasets, join, filter and quality results. Drag
+   additional nodes or use the Data explorer for the tabular workbench.
 2. Open **Parquet recipes** and run the default fictional orders and
    campaign mapping. Change the right source to the duplicate mapping:
    the checked join should refuse it and preserve your previous result.

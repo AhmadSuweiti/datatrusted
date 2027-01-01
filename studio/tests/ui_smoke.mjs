@@ -15,7 +15,7 @@ async function until(predicate, label) {
 let dom;
 try {
   await until(async()=>{ try { return (await fetch(base+"/api/state")).ok; } catch { return false; }}, "server start");
-  const html = await (await fetch(base)).text();
+  const html = await (await fetch(base+"/workbench")).text();
   assert(html.includes("Datatrusted Studio"));
   dom = new JSDOM(html, {url:base, runScripts:"outside-only"});
   const win = dom.window;

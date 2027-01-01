@@ -37,7 +37,7 @@ def main():
             page = browser.new_page(viewport={"width": width, "height": height})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(base)
+            page.goto(base+"/workbench")
             expect(page.get_by_role("heading", name="Your data, in focus.")).to_be_visible()
             if screenshot:
                 page.screenshot(path=screenshot.with_name(screenshot.stem + "-empty.png"), full_page=True)

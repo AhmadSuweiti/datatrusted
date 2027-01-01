@@ -45,7 +45,7 @@ def main():
             req=Request(base+path,data=data,headers={"Content-Type":"application/json","X-Datatrusted-Studio":"1"})
             with opener.open(req,timeout=10) as response:
                 return json.load(response) if json_response else response.read()
-        for path in ("/","/parquet","/app.js","/parquet.js","/style.css"):
+        for path in ("/","/flow.js","/flow.css","/workbench","/parquet","/app.js","/parquet.js","/style.css"):
             assert http(path,json_response=False),path
         catalog=http("/api/parquet")
         assert catalog["enabled"] and catalog["demo"]

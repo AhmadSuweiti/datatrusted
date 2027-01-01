@@ -13,7 +13,11 @@ from parquet_runs import RunManager, RunRequestError, demo_catalog, load_catalog
 DIST = Path(__file__).resolve().parent / "dist"
 MAX_REQUEST_BYTES = MAX_CSV_BYTES + 1_000_000
 STATIC = {
-    "/": ("index.html", "text/html; charset=utf-8"),
+    "/": ("flow.html", "text/html; charset=utf-8"),
+    "/flow": ("flow.html", "text/html; charset=utf-8"),
+    "/flow.js": ("flow.js", "text/javascript; charset=utf-8"),
+    "/flow.css": ("flow.css", "text/css; charset=utf-8"),
+    "/workbench": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/parquet": ("parquet.html", "text/html; charset=utf-8"),
     "/parquet.js": ("parquet.js", "text/javascript; charset=utf-8"),

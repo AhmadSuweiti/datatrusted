@@ -40,7 +40,7 @@ def main():
                 page.locator("#confirm-sources").click()
                 expect(page.locator("#run")).to_be_enabled()
             page.goto(base)
-            page.get_by_role("link",name="Parquet recipes").click()
+            page.get_by_role("link",name="Large-data recipes").click()
             expect(page.get_by_role("heading",name="Run with confidence.")).to_be_visible()
             expect(page.locator("#left-source")).to_have_value("orders")
             expect(page.locator("#right-source")).to_have_value("campaigns")

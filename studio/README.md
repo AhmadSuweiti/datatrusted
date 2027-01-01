@@ -25,7 +25,26 @@ repository root. In either case open **http://127.0.0.1:8765/** in your browser.
 Use `python server.py --port 8766` to choose a different local port. Stop the
 server with Ctrl+C. The app is not deployed publicly.
 
-## First workflow
+## Visual workflow canvas
+
+The default local page is now **Flow**, with a recipe palette, draggable
+dataset/recipe/output nodes, dependency edges, zoom, compact inspector,
+and an execution log. Load the fictional sample graph or import CSVs and
+drag them from Assets. Drop a Join or Filter recipe onto the canvas (a
+linked output is created), then connect dataset output ports to recipe
+input ports by dragging or clicking, or choose the ordered inputs in the
+inspector. Move nodes independently of the graph. Configure the key,
+relationship or typed filter and click **Run flow**; the existing Python
+workspace runs dependencies in order, checks joins before materialization,
+and audits every built output. A blocked operation stops downstream work.
+Unchanged successful nodes are reused; edits invalidate affected downstream
+results, without deleting any original dataset. This preview is an
+in-page graph, not a persisted workflow, scheduler, or arbitrary code
+runner. It uses the existing bounded CSV engine (not the large-data
+Parquet engine); the **Large-data recipes** page remains separate.
+**Data explorer** opens the earlier tabular workbench at /workbench.
+
+## First workflow (Data explorer)
 
 1. Click **Load demo** to create fictional orders, customers, and a customer
    table with a deliberately duplicated key. Or choose the file's CSV separator
