@@ -165,7 +165,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 state.reset()
                 result = state.state()
             elif path == "/api/upload":
-                result = state.upload(payload.get("name"), payload.get("csv"))
+                result = state.upload(payload.get("name"), payload.get("csv"), payload.get("delimiter", ","))
             elif path == "/api/filter":
                 result = state.filter(payload.get("dataset"), payload.get("column"),
                                       payload.get("operator"), payload.get("value"))

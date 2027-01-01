@@ -28,8 +28,9 @@ server with Ctrl+C. The app is not deployed publicly.
 ## First workflow
 
 1. Click **Load demo** to create fictional orders, customers, and a customer
-   table with a deliberately duplicated key. Or choose a UTF-8 comma-delimited
-   CSV file from your computer.
+   table with a deliberately duplicated key. Or choose the file's CSV separator
+   (comma by default or semicolon) and click **Import CSV** for a UTF-8 file
+   from your computer.
 2. Select Orders. Inspect the bounded preview, actual Datatrusted audit,
    missing cells and basic input-check result.
 3. Select **Join datasets**, choose Customers as the right side, use
@@ -63,8 +64,12 @@ server with Ctrl+C. The app is not deployed publicly.
   literals, transport them as strings and compare exact integers within the column
   range. Mixed integer/float join keys and different numeric storage types are
   blocked before match counts; users must normalize the key types first.
-- Standard CSV parser inference applies; inspect dtypes and key semantics
-  before joining. Zero-prefixed digit identifiers are preserved as text;
+- Choose comma or semicolon before CSV import; both parser passes use the same
+  explicit selection. No auto-detection or silent reinterpretation. The import
+  notice shows the observed column count and advises checking the separator if
+  a one-column file was unexpected. Genuine single-column files are valid.
+  Semicolon imports are labeled in lineage. Standard CSV parser inference
+  applies; inspect dtypes and key semantics before joining. Zero-prefixed digit identifiers are preserved as text;
   empty fields are missing but literal "NA" stays text. Signed 64-bit integer
   literals remain exact even with empty fields. Out-of-range integers and
   mixed numeric columns containing wide integers remain text rather than

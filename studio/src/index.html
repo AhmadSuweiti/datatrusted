@@ -12,7 +12,7 @@
     <div class="eyebrow">WORKSPACE</div>
     <h2>Data preparation</h2>
     <p>Understand your data before it reaches a model.</p>
-    <div class="actions"><button id="upload-button" class="button primary" type="button">＋ Import CSV</button><input id="upload" type="file" accept=".csv,text/csv" hidden>
+    <div class="actions"><label class="csv-separator">CSV separator<select id="csv-delimiter" aria-describedby="csv-delimiter-help"><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option></select></label><small id="csv-delimiter-help">Choose the separator used by your file before importing.</small><button id="upload-button" class="button primary" type="button">＋ Import CSV</button><input id="upload" type="file" accept=".csv,text/csv" hidden>
       <button id="demo" class="button secondary">Load demo</button><a class="button secondary" href="/parquet">Parquet recipes</a></div>
     <div class="section-label"><span>DATASETS</span><span id="count">0</span></div>
     <nav id="datasets" class="datasets" aria-label="Datasets"></nav>
