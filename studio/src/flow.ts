@@ -34,7 +34,7 @@ async function request<T>(path:string,body?:object):Promise<T>{
 function recipeLabel(kind:RecipeKind|undefined){return kind==="parquet_join"?"Checked join + group":kind==="join"?"Join":"Filter";}
 function label(n:Node){return n.kind==="recipe"?recipeLabel(n.recipe):n.name;}
 function parquetSource(id:string|undefined){return catalog.sources?.find(s=>s.id===id);}
-function sourceLabel(s:CatalogSource){return s.name+" ["+s.id+"]";}
+function sourceLabel(s:CatalogSource){return catalog.sources?.filter(x=>x.name===s.name).length===1?s.name:s.name+" ["+s.id+"]";}
 function grouped(n:Node|undefined){return n?.kind==="output"&&get(n.producer)?.recipe==="parquet_join";}
 function compatible(from:Node,to:Node){return from.kind!=="recipe"&&!grouped(from)&&(to.recipe==="parquet_join"?!!from.catalogId:!from.catalogId);}
 function runResult(n:Node){return n.kind==="recipe"?n.run:grouped(n)?get(n.producer)?.run:undefined;}
@@ -85,7 +85,7 @@ function drawWires(){const svg=$("wires");svg.replaceChildren();const wire=(a:No
 function renderGraph(){
  $("nodes").replaceChildren();$("empty").hidden=nodes.length>0;$("node-count").textContent=nodes.length+" nodes";
  for(const n of nodes){
-  const card=el("div","","node "+n.kind+(n.recipe?" "+n.recipe:"")+(n.id===selected?" selected":""));card.dataset.nodeId=n.id;card.style.left=n.x+"px";card.style.top=n.y+"px";card.tabIndex=0;card.setAttribute("aria-label",label(n));card.title=label(n);
+  const card=el("div","","node "+n.kind+(n.recipe?" "+n.recipe:"")+(n.id===selected?" selected":""));card.dataset.nodeId=n.id;card.style.left=n.x+"px";card.style.top=n.y+"px";card.tabIndex=0;card.setAttribute("aria-label",label(n));card.title=label(n)+(n.catalogId?" ["+n.catalogId+"]":"");
   const top=el("div","","node-top"),[symbol,cls]=icon(n),title=el("div","","node-title");title.append(el("small",n.catalogId?"PARQUET":grouped(n)?"TERMINAL RESULT":n.kind==="source"?"DATASET":n.kind==="recipe"?"RECIPE":"OUTPUT"),el("strong",label(n)));top.append(el("span",symbol,"tile-icon "+cls),title);card.append(top);
   const d=resolved(n.id),asset=parquetSource(n.catalogId),run=runResult(n);let state=n.kind==="source"?(d||asset?"ready":"blocked"):grouped(n)?(run?.status==="succeeded"?"done":get(n.producer)?.status??"pending"):n.kind==="output"?(d?"done":"pending"):n.status??"pending";
   const status=el("div","","node-status "+state);status.append(el("span","","dot"),el("span",d?fmt(d.rows)+" rows · "+d.columns.length+" cols":asset?asset.files+" Parquet file(s)":run?.status==="succeeded"?run.result!.aggregate.rows.length+" result groups":n.kind==="source"?"Source unavailable":state==="done"?"Built":state==="blocked"?"Blocked":state==="running"?"Running…":n.kind==="output"?"Not built":n.inputs?.every(Boolean)?"Ready to run":"Connect inputs"));card.append(status);
@@ -144,7 +144,7 @@ function renderInspector(){
   if(n.error)root.append(el("div",n.error,"danger"));
   if(readyOutput(n)){const output=nodes.find(a=>a.producer===n.id);if(output){const b=btn("Inspect output");b.addEventListener("click",()=>{selected=output.id;render();});root.append(b);}}
  }else if(grouped(n)){renderGrouped(n,root);}
- else if(n.catalogId){const asset=parquetSource(n.catalogId);root.append(el("p",asset?asset.files+" configured local Parquet file(s). Choose a Checked join + group recipe to inspect fields.":"Catalog source unavailable.","hint"));}
+ else if(n.catalogId){const asset=parquetSource(n.catalogId);root.append(el("p",asset?asset.files+" configured local Parquet file(s). Catalog ID: "+asset.id+". Choose a Checked join + group recipe to inspect fields.":"Catalog source unavailable.","hint"));}
  else{
   const d=resolved(n.id);if(!d)root.append(el("p","Run the connected recipe to build this dataset.","hint"));
   else {const q=section(root,"Quality & shape"),grid=el("div","","stat-grid");for(const [v,l] of [[fmt(d.rows),"Rows"],[String(d.columns.length),"Columns"],[d.profile.score+"/100","Audit score"],[fmt(d.profile.missing_cells),"Missing cells"]]){const s=el("div","","stat");s.append(el("strong",v),el("small",l));grid.append(s);}q.append(grid,el("p",d.profile.input_gate.passed?"Basic input check passed.":"Basic input check blocked.","hint"));const a=section(root,"Audit warnings"),list=el("ul","","audit-list");for(const w of d.profile.warnings.slice(0,5))list.append(el("li",w));if(!d.profile.warnings.length)list.append(el("li","No heuristic warnings."));a.append(list);a.append(el("p",d.operation+" · "+d.elapsed_ms+" ms transformation / "+d.audit_ms+" ms audit","hint"));void showPreview(d,section(root,"Data preview"),epoch);}
@@ -184,7 +184,7 @@ function renderAssets(){
  $("assets").replaceChildren();$("dataset-count").textContent=String(datasets.length+(catalog.sources?.length??0));
  if(!datasets.length&&!catalog.sources?.length)$("assets").append(el("p","Import a file or load the sample flow.","hint"));
  for(const d of datasets){const tile=btn("","tile");tile.dataset.datasetId=d.id;tile.draggable=!busy;tile.disabled=busy;const desc=el("span");desc.append(el("strong",d.name),el("small",fmt(d.rows)+" rows · "+d.columns.length+" cols"));tile.append(el("span","▤","tile-icon data-icon"),desc,el("span","⋮⋮","grip"));tile.addEventListener("click",()=>addSource(d.id));tile.addEventListener("dragstart",e=>e.dataTransfer?.setData("application/x-dt-dataset",d.id));$("assets").append(tile);}
- for(const d of catalog.sources??[]){const tile=btn("","tile");tile.dataset.catalogId=d.id;tile.title=sourceLabel(d);tile.draggable=!busy;tile.disabled=busy;const desc=el("span");desc.append(el("strong",sourceLabel(d)),el("small","Parquet · "+d.files+" file(s)"));tile.append(el("span","▤","tile-icon data-icon"),desc,el("span","⋮⋮","grip"));tile.addEventListener("click",()=>addCatalogSource(d.id));tile.addEventListener("dragstart",e=>e.dataTransfer?.setData("application/x-dt-parquet",d.id));$("assets").append(tile);}
+ for(const d of catalog.sources??[]){const tile=btn("","tile");tile.dataset.catalogId=d.id;tile.title=d.name+" ["+d.id+"]";tile.draggable=!busy;tile.disabled=busy;const desc=el("span");desc.append(el("strong",sourceLabel(d)),el("small","Parquet · "+d.files+" file(s)"));tile.append(el("span","▤","tile-icon data-icon"),desc,el("span","⋮⋮","grip"));tile.addEventListener("click",()=>addCatalogSource(d.id));tile.addEventListener("dragstart",e=>e.dataTransfer?.setData("application/x-dt-parquet",d.id));$("assets").append(tile);}
  $("recipe-count").textContent=catalog.enabled?"3":"2";$("parquet-recipe").hidden=!catalog.enabled;
 }
 function render(){renderAssets();renderGraph();renderInspector();for(const id of ["run","demo","empty-demo","upload","import","separator","clear","refresh"])($<HTMLButtonElement>(id)).disabled=busy;for(const b of document.querySelectorAll<HTMLButtonElement>("[data-recipe]")){b.disabled=busy;b.draggable=!busy;}}
