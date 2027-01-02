@@ -591,3 +591,17 @@ python benchmark_spill_http.py --data-dir ./new-spill-trial
 ```
 
 [Measured log](../benchmarks/columnar/studio-spill-http.jsonl).
+
+### Large-data Flow canvas
+
+Launch with `--parquet-demo` (fictional sources) or the local Parquet catalog option.
+The Flow asset palette then includes configured Parquet sources and **Checked join + group**.
+Drag two distinct sources into the canvas, connect the ordered left/right ports,
+inspect their schemas, select an exact shared key, join cardinality, and an optional
+group field, then Run flow. This executes the guarded DuckDB worker and displays an
+exact count per group, unmatched counts, run identity, timing, and a count-only
+summary. The terminal Grouped result has no output port: it is a captured aggregate,
+not a materialized joined dataset. No CSV/Parquet mixing or downstream row filters
+are supported on this path. For more advanced projected recipes, filters and formulas,
+use Large-data recipes. The CSV Join → Filter lane remains available; graph state is
+only in the current page. An unconfirmed submission is not silently retried.

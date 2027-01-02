@@ -46,6 +46,7 @@ jobs:
           python -m pip install 'duckdb==2.0.1' 'pyarrow==27.0.0'
           python -m pytest tests/test_parquet_runs.py tests/test_taxi_trial.py
           node tests/parquet_ui_smoke.mjs
+          node tests/flow_parquet_ui_smoke.mjs
           python benchmark_parquet_http.py --data-dir "${RUNNER_TEMP}/studio-http-bench" --rows 100000
           python benchmark_parquet_http.py --data-dir "${RUNNER_TEMP}/studio-formula-bench" --rows 100000 --difference
       - name: Test with installed Chrome
@@ -55,6 +56,7 @@ jobs:
           python -m pip install 'playwright==1.66.1'
           mkdir -p browser-artifacts
           python tests/flow_browser_smoke.py python chrome 18786 browser-artifacts/workflow-canvas.png
+          python tests/flow_parquet_browser_smoke.py python chrome 18788 browser-artifacts/parquet-flow.png
           python tests/browser_smoke.py python chrome 18765 browser-artifacts/desktop.png 1440 1080
           python tests/browser_smoke.py python chrome 18766 browser-artifacts/narrow.png 390 844
           python tests/parquet_browser_smoke.py python chrome 18771 browser-artifacts/parquet-desktop.png 1440 1080
@@ -79,6 +81,7 @@ jobs:
           PATH="$venv/bin" "$venv/bin/python" -m pip install 'playwright==1.66.1'
           PATH="$venv/bin" "$venv/bin/python" studio/tests/browser_smoke.py "$venv/bin/python" /opt/google/chrome/chrome 18781
           PATH="$venv/bin" "$venv/bin/python" studio/tests/parquet_browser_smoke.py "$venv/bin/python" /opt/google/chrome/chrome 18782
+          PATH="$venv/bin" "$venv/bin/python" studio/tests/flow_parquet_browser_smoke.py "$venv/bin/python" /opt/google/chrome/chrome 18788
       - name: Save synthetic browser screenshots
         if: always()
         uses: actions/upload-artifact@v4

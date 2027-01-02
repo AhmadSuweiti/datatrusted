@@ -13,10 +13,11 @@
     <label class="compact-label">CSV separator<select id="separator"><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option></select></label>
     <div class="panel-section"><span>DATASETS</span><span id="dataset-count" class="count">0</span></div>
     <div id="assets" class="asset-list"></div>
-    <div class="panel-section"><span>RECIPES</span><span class="count">2</span></div>
+    <div class="panel-section"><span>RECIPES</span><span id="recipe-count" class="count">2</span></div>
     <div class="asset-list" id="recipes">
-      <button class="tile recipe-tile" data-recipe="join" draggable="true"><span class="tile-icon join-icon">⨝</span><span><strong>Join</strong><small>Match two datasets</small></span><span class="grip">⋮⋮</span></button>
+      <button class="tile recipe-tile" data-recipe="join" draggable="true"><span class="tile-icon join-icon">↔</span><span><strong>Join</strong><small>Match two datasets</small></span><span class="grip">⋮⋮</span></button>
       <button class="tile recipe-tile" data-recipe="filter" draggable="true"><span class="tile-icon filter-icon">ƒ</span><span><strong>Filter</strong><small>Keep qualifying rows</small></span><span class="grip">⋮⋮</span></button>
+      <button id="parquet-recipe" class="tile recipe-tile" data-recipe="parquet_join" draggable="true" hidden><span class="tile-icon join-icon">↔</span><span><strong>Checked join + group</strong><small>DuckDB · Parquet</small></span><span class="grip">⋮⋮</span></button>
     </div>
     <div class="palette-note"><strong>More recipes coming</strong><p>Prepare, Group, Sort, Stack, Split, Pivot and ML.</p><span>Drag onto the canvas or click to add.</span></div>
   </aside>
@@ -24,13 +25,13 @@
     <div class="canvas-toolbar"><div><span class="tab-active">Workflow canvas</span><span id="node-count" class="subtle">0 nodes</span></div><div class="toolbar-actions"><button class="icon-btn" id="zoom-out" aria-label="Zoom out">−</button><span id="zoom">100%</span><button class="icon-btn" id="zoom-in" aria-label="Zoom in">+</button><button class="btn compact" id="fit">Fit</button><button class="btn compact" id="clear">Clear canvas</button></div></div>
     <div id="viewport" class="viewport" aria-label="Workflow canvas">
       <div id="surface" class="surface"><div id="stage" class="stage"><svg id="wires" class="wires" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg><div id="nodes"></div></div></div>
-      <div id="empty" class="empty"><span class="empty-icon">⨝</span><h2>Build your first flow</h2><p>Drag a dataset onto the canvas, connect a recipe, then run it with built-in quality checks.</p><button id="empty-demo" class="btn primary">Open sample flow</button></div>
+      <div id="empty" class="empty"><span class="empty-icon">↔</span><h2>Build your first flow</h2><p>Drag a dataset onto the canvas, connect a recipe, then run it with built-in quality checks.</p><button id="empty-demo" class="btn primary">Open sample flow</button></div>
     </div>
     <div class="canvas-foot"><span><i class="legend data"></i> Dataset <i class="legend recipe"></i> Recipe <i class="legend result"></i> Output</span><span id="flow-status" role="status" aria-live="polite">Ready</span></div>
     <section class="events"><div class="event-title"><span>Execution log</span><span class="subtle">Current session</span></div><div id="log" role="log" aria-live="polite"><p>No execution yet.</p></div></section>
   </main>
   <aside class="inspector"><div class="panel-head"><div><span class="eyebrow">DETAILS</span><h2>Inspector</h2></div><span class="tag">CHECKED</span></div><div id="details"><div class="blank-inspector"><span>◎</span><h3>Select a node</h3><p>Choose a dataset or recipe to configure it, view its output and inspect quality checks.</p></div></div></aside>
 </div>
-<footer class="footer"><span>Datatrusted Studio • Local CSV canvas (bounded workspace)</span><span>Flow layout is in-page only · Outputs are retained in the local process</span></footer>
+<footer class="footer"><span>Datatrusted Studio • Local CSV and optional Parquet canvas</span><span>Flow layout is in-page only · Grouped results are terminal</span></footer>
 <script type="module" src="/flow.js"></script>
 </body></html>

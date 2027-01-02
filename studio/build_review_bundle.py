@@ -56,8 +56,12 @@ been validated.
 1. On the Flow canvas, load the fictional sample and click Run flow.
    Inspect its linked datasets, join, filter and quality results. Drag
    additional nodes or use the Data explorer for the tabular workbench.
-2. Open **Parquet recipes** and run the default fictional orders and
-   campaign mapping. Change the right source to the duplicate mapping:
+2. On Flow, drag the fictional Orders and unique Campaign mapping Parquet
+   assets and a Checked join + group recipe. Connect the ordered ports, inspect
+   schemas, select campaign_id, group by Right · region, then Run flow.
+   Inspect the terminal grouped result; it is not a joined row dataset.
+   Open **Large-data recipes** for the default fictional orders and campaign
+   recipe. Change the right source to the duplicate mapping:
    the checked join should refuse it and preserve your previous result.
 3. Click **Try fictional profit formula**, then Run checked recipe.
    Compare joined rows with contributing rows, then download a summary.
