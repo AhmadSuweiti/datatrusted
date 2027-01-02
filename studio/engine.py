@@ -69,14 +69,18 @@ def check_size(rows, columns):
         raise StudioError("Dataset exceeds the local workspace size limit.")
 
 
-def read_csv(content):
+def read_csv(content, delimiter=","):
+    # An explicitly selected delimiter must govern both parser passes.
+    # Never infer another separator from data that may be a valid single column.
+    if not isinstance(delimiter, str) or delimiter not in (",", ";"):
+        raise StudioError("Choose comma or semicolon as the CSV separator.")
     if not isinstance(content, str) or len(content.encode("utf-8")) > MAX_CSV_BYTES:
         raise StudioError("CSV exceeds the 4 MB upload limit or is not text.")
     content = content.removeprefix("\ufeff")
     if "\x00" in content:
         raise StudioError("CSV contains a null character.")
     try:
-        reader = csv.reader(io.StringIO(content, newline=""), strict=True)
+        reader = csv.reader(io.StringIO(content, newline=""), delimiter=delimiter, strict=True)
         header = next(reader, [])
         if not header or any(not name.strip() or len(name) > 160 for name in header):
             raise StudioError("CSV needs non-empty headers of at most 160 characters.")
@@ -116,7 +120,7 @@ def read_csv(content):
         text_columns.update(outside_signed | (wide_columns - integer_columns))
         exact_columns = integer_columns - text_columns
         frame = pd.read_csv(
-            io.StringIO(content), sep=",", header=0, skip_blank_lines=False,
+            io.StringIO(content), sep=delimiter, header=0, skip_blank_lines=False,
             keep_default_na=False, na_values=[""],
             dtype={column: "string" for column in text_columns | exact_columns},
         )
@@ -127,7 +131,7 @@ def read_csv(content):
                     dtype="Int64",
                 )
     except (csv.Error, pd.errors.ParserError, pd.errors.EmptyDataError, OverflowError):
-        raise StudioError("CSV could not be parsed. Use a standard comma-separated UTF-8 file.") from None
+        raise StudioError("CSV could not be parsed with the selected separator. Check the UTF-8 file and quoting.") from None
     if list(frame.columns) != header or len(frame) != rows:
         raise StudioError("CSV parser produced a different shape; normalize the file first.")
     return frame
@@ -202,12 +206,13 @@ class Workspace:
         return {"id": ident, "rows": [[preview_cell(c) for c in row]
                  for row in dataset.frame.head(PREVIEW_ROWS).itertuples(index=False, name=None)]}
 
-    def upload(self, name, content):
+    def upload(self, name, content, delimiter=","):
         if not isinstance(name, str) or not name.strip() or len(name) > 160:
             raise StudioError("Name must be between 1 and 160 characters.")
         start = perf_counter()
-        frame = read_csv(content)
-        return self.add(name, frame, [], "CSV import", (perf_counter() - start) * 1000)
+        frame = read_csv(content, delimiter)
+        operation = "CSV import · semicolon" if delimiter == ";" else "CSV import"
+        return self.add(name, frame, [], operation, (perf_counter() - start) * 1000)
 
     def demo(self):
         self.reset()

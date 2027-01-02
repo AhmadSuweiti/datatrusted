@@ -1,0 +1,2 @@
+{"kind": "physical", "rows": 1000000, "columns": 1000, "scanned_columns": 2, "group_count": 100, "join_dimension_rows": 100000, "seconds": [0.21926, 0.2351, 0.2118], "verification_seconds": 0.02158, "total_count": 1000000, "total_sum": 7496314, "verified": true, "rss_mib": 390.1}
+{"kind": "logical", "rows": 100000000, "columns": 1000, "scanned_columns": 2, "group_count": 100, "join_dimension_rows": 100000, "seconds": [2.61071, 2.51014, 2.53387], "verification_seconds": 2.94222, "total_count": 100000000, "total_sum": 750008429, "verified": true, "rss_mib": 390.1}

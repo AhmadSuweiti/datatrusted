@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Datatrusted Studio · Parquet recipes</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-icon">dt.</span><span>datatrusted <strong>studio</strong></span><span class="prototype">PREVIEW</span></div>
+  <div class="local"><span class="dot"></span> Local workspace</div>
+</header>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="eyebrow">WORKSPACE</div><h2>Parquet recipes</h2>
+    <p>Prepare larger local datasets without loading a full DataFrame into memory.</p>
+    <nav class="actions"><a class="button secondary" href="/">Workflow canvas</a><a class="button secondary" href="/workbench">CSV workbench</a><a class="button secondary" href="/parquet" aria-current="page">Parquet recipes</a></nav>
+    <div class="section-label"><span>RUN HISTORY</span></div>
+    <nav id="history" class="datasets" aria-label="Recipe history"></nav>
+    <div class="sidebar-footer"><p id="budget">Optional DuckDB engine · one active run.</p></div>
+  </aside>
+  <main>
+    <section class="hero"><div class="eyebrow">CHECKED PIPELINES</div><h1>Run with confidence.</h1>
+      <p>Project the columns you need, check join integrity, then calculate trusted grouped totals.</p></section>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <div id="disabled" class="empty" hidden><h2>Enable the Parquet workspace</h2><p>Install the optional DuckDB dependency and restart Studio with <code>python server.py --parquet-demo</code> or a trusted local catalog.</p></div>
+    <div id="large-workspace" hidden>
+      <div class="columns">
+        <section class="card"><div class="eyebrow">CHECKED RECIPE</div><h2>Join and aggregate</h2>
+          <p id="demo-explanation" class="help" hidden>Sample orders revenue by campaign. A duplicate campaign mapping could double-count revenue; checked joins refuse it before totals are published. The precision fixture uses intentionally extreme synthetic integers.</p>
+          <form id="large-form">
+            <button class="button secondary" id="formula-demo" type="button" hidden>Try fictional profit formula</button>
+            <div class="form-row"><label>Left source<select id="left-source"></select></label><label>Right source<select id="right-source"></select></label></div>
+            <section class="filter-fields"><h3>Filter inputs before matching (optional)</h3>
+              <p class="help">These rules select eligible records before the join. A left join still keeps every eligible left record, even when no right record matches. Filter fields need not appear in the output.</p>
+              <div class="form-row"><label>Left input field<select id="left-filter-column"><option value="">No filter</option></select></label><label>Right input field<select id="right-filter-column"><option value="">No filter</option></select></label></div>
+              <div id="left-filter-fields" hidden><label>Left comparison<select id="left-filter-op"></select></label><label id="left-filter-value-label">Left exact value<input id="left-filter-value" type="text"></label></div>
+              <div id="right-filter-fields" hidden><label>Right comparison<select id="right-filter-op"></select></label><label id="right-filter-value-label">Right exact value<input id="right-filter-value" type="text"></label></div>
+              <p class="help">One filter per side. Ordinary comparisons exclude NULL; use the explicit NULL rules. Saved recipes may include filter values.</p>
+            </section>
+            <div class="schema-picker" id="left-columns"><label for="left-columns-search">Left columns</label><input id="left-columns-search" type="search" placeholder="Search exact columns"><div id="left-columns-choices" class="column-options"></div><div id="left-columns-selected" class="column-selected"></div></div>
+            <div class="schema-picker" id="right-columns"><label for="right-columns-search">Right columns</label><input id="right-columns-search" type="search" placeholder="Search exact columns"><div id="right-columns-choices" class="column-options"></div><div id="right-columns-selected" class="column-selected"></div></div>
+            <div class="schema-picker" id="keys"><label for="keys-search">Shared join keys</label><input id="keys-search" type="search" placeholder="Search exact columns"><div id="keys-choices" class="column-options"></div><div id="keys-selected" class="column-selected"></div></div>
+            <div class="form-row"><label>Join type<select id="how"><option value="left">Left</option><option value="inner">Inner</option></select></label>
+              <label>Expected relationship<select id="cardinality"><option value="many_to_one">Many → one</option><option value="one_to_one">One → one</option><option value="one_to_many">One → many</option></select></label></div>
+            <div class="schema-picker" id="group-by"><label for="group-by-search">Group by (optional)</label><input id="group-by-search" type="search" placeholder="Search exact columns"><div id="group-by-choices" class="column-options"></div><div id="group-by-selected" class="column-selected"></div></div>
+            <label>Calculation<select id="calculation"><option value="sum">Count / sum (v1)</option><option value="difference">Sum of left − right (v2)</option></select></label>
+            <div class="schema-picker" id="sum-column"><label for="sum-column-search">Integer sum column (optional)</label><input id="sum-column-search" type="search" placeholder="Search exact columns"><div id="sum-column-choices" class="column-options"></div><div id="sum-column-selected" class="column-selected"></div></div>
+            <section id="difference-fields" hidden>
+              <p class="help">Choose two integer fields measured in the same unit (for example, cents). Unknown revenue or cost stays NULL, not zero. Results show contributing rows separately from joined rows.</p>
+              <div class="schema-picker" id="minuend"><label for="minuend-search">Left operand (revenue)</label><input id="minuend-search" type="search" placeholder="Search projected left integers"><div id="minuend-choices" class="column-options"></div><div id="minuend-selected" class="column-selected"></div></div>
+              <div class="schema-picker" id="subtrahend"><label for="subtrahend-search">Right operand (cost)</label><input id="subtrahend-search" type="search" placeholder="Search projected right integers"><div id="subtrahend-choices" class="column-options"></div><div id="subtrahend-selected" class="column-selected"></div></div>
+              <label>Calculation name<input id="difference-name" value="difference"></label>
+            </section>
+            <button id="refresh-schema" class="button secondary" type="button">Refresh source schemas</button><p id="schema-status" class="help" role="status" aria-live="polite">Loading source schemas…</p><label>Maximum output groups<input id="max-groups" type="number" min="1" max="1000" value="100" required></label>
+            <section class="source-confirmation" aria-label="Ordered recipe sources">
+              <strong id="source-pair"></strong><p id="pair-status" class="help" role="status" aria-live="polite"></p>
+              <button class="button secondary" id="confirm-sources" type="button" disabled>Confirm these sources</button>
+            </section>
+            <div class="form-row"><button class="button primary" id="run" type="submit" disabled>Run checked recipe</button><button class="button secondary" id="download" type="button">Save recipe template</button></div><button class="button secondary" id="load" type="button">Load recipe JSON</button><input type="file" id="load-file" accept=".json,application/json" hidden>
+            <p class="help">Source files are configured when the local process starts. Choose typed columns from the selected source schemas. Selected names and order are preserved exactly; changing sources never silently rewrites a recipe. Metadata is advisory until the engine checks the actual files. No arbitrary SQL or browser file paths.</p>
+          </form>
+        </section>
+        <section class="card"><div class="eyebrow">RUN STATUS</div><h2>Execution</h2>
+          <div id="run-status" class="audit-status" role="status" aria-live="polite"><strong>No run yet</strong><small>Results appear after checks succeed.</small></div>
+          <div id="run-evidence"></div>
+          <div class="run-export">
+            <button type="button" id="selected-summary" class="button secondary" disabled>Download selected run summary</button>
+            <button type="button" id="selected-recipe" class="button secondary" disabled>Save selected executed recipe (local)</button>
+            <p id="selected-export-note" class="help">Select a completed attempt. Summary exports counts and timing, not labels or data. Recipe exports may include sensitive column names and filter values.</p>
+          </div>
+          <p class="help">This preview reports real phases and measured times, not estimated percentages. No cancellation or scheduling yet.</p>
+        </section>
+      </div>
+      <section class="card result-card"><div class="card-title"><div><div class="eyebrow">VERIFIED AGGREGATE</div><h2>Grouped result</h2></div><span id="result-badge" class="badge">No result</span></div><p id="result-note" class="help">A successful checked run is required.</p><div class="run-export"><button type="button" id="displayed-summary" class="button secondary" disabled>Download displayed result summary</button><button type="button" id="displayed-recipe" class="button secondary" disabled>Save displayed executed recipe (local)</button></div><div id="aggregate-table" class="table-wrap"></div></section>
+      <section class="card result-card"><div class="eyebrow">INPUT SNAPSHOT</div><h2>Left input preview</h2><p id="preview-note" class="help">Bounded unordered preview captured during a successful run, not a materialized joined dataset.</p><div id="preview-table" class="table-wrap"></div></section>
+    </div>
+    <footer>Local optional engine · No full joined output or full-table audit · Run history is retained only in this process; downloaded summaries are not replay or source-identity guarantees.</footer>
+  </main>
+</div>
+<script type="module" src="/parquet.js"></script>
+</body>
+</html>

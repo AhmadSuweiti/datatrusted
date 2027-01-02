@@ -209,10 +209,14 @@ $("reset").addEventListener("click", () => { if (state.datasets.length && window
 $("upload-button").addEventListener("click",()=> $<HTMLInputElement>("upload").click());
 $<HTMLInputElement>("upload").addEventListener("change", e => {
   const input = e.target as HTMLInputElement; const file = input.files?.[0]; if (!file) return;
+  const delimiter = $<HTMLSelectElement>("csv-delimiter").value;
   void run(async()=>{try {
     if(file.size>4_000_000) throw Error("CSV is too large (4 MB maximum).");
     const csv = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
-    const d = await request<Dataset>("/api/upload",{name:file.name,csv}); await refresh(d.id); message("Imported " + d.name + ".");
+    const d = await request<Dataset>("/api/upload",{name:file.name,csv,delimiter}); await refresh(d.id);
+    const label = delimiter === ";" ? "semicolon" : "comma";
+    message("Imported " + d.name + " using " + label + " (" + d.columns.length +
+      (d.columns.length === 1 ? " column). If you expected more columns, check the CSV separator and re-import. A single-column file is valid." : " columns)."));
   } finally { input.value=""; }},"Importing and auditing CSV…");
 });
 $("filter-tab").addEventListener("click",()=>{tab="filter";renderTabs();});

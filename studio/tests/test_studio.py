@@ -148,6 +148,14 @@ def test_http_roundtrip():
         params["right"] = duplicate["id"]
         assert req("/api/join", params)[0] == 400
         assert req("/api/upload", {"name": "x", "csv": "a,a\n1,2\n"})[0] == 400
+        # Explicit separator goes through the real upload endpoint, not only the parser.
+        text = "\ufeffرمز;المدينة\r\n001;عمّان\r\n1;إربد"
+        status, localized = req("/api/upload", {"name": "localized", "csv": text, "delimiter": ";"})
+        assert status == 200 and localized["operation"] == "CSV import · semicolon"
+        assert req("/api/preview/" + localized["id"])[1]["rows"] == [["001", "عمّان"], ["1", "إربد"]]
+        before = req("/api/state")[1]
+        assert req("/api/upload", {"name": "invalid", "csv": text, "delimiter": None})[0] == 400
+        assert req("/api/state")[1] == before
         assert req("/api/reset", {})[1]["datasets"] == []
         assert req("/../../etc/passwd")[0] == 404
     finally:
@@ -215,3 +223,42 @@ def test_integer_range_and_signed_boundaries():
     text = w.upload("outside", f"n\n{hi+1}\n{hi}\n")
     assert text["columns"][0]["kind"] == "text"
     assert w.preview(text["id"])["rows"] == [[str(hi+1)], [str(hi)]]
+
+
+@pytest.mark.parametrize("delimiter", [",", ";"])
+@pytest.mark.parametrize("bom", ["", "\ufeff"])
+def test_localized_csv_delimiter_exact_values(delimiter, bom):
+    text = bom + delimiter.join(["رمز", "المدينة", "notes"]) + "\r\n" + delimiter.join(["001", "عمّان", '"a,b;c"']) + "\r\n" + delimiter.join(["1", "إربد", '"NA"'])
+    w = Workspace()
+    item = w.upload("localized", text, delimiter)
+    assert [c["name"] for c in item["columns"]] == ["رمز", "المدينة", "notes"]
+    assert w.preview(item["id"])["rows"] == [["001", "عمّان", "a,b;c"], ["1", "إربد", "NA"]]
+    assert w.get(item["id"]).frame["رمز"].tolist() == ["001", "1"]
+    assert item["operation"] == ("CSV import · semicolon" if delimiter == ";" else "CSV import")
+    out = w.filter(item["id"], "رمز", "eq", "001")
+    assert w.preview(out["id"])["rows"] == [["001", "عمّان", "a,b;c"]]
+
+
+def test_csv_does_not_guess_separator_or_split_quoted_single_column():
+    frame = read_csv("رمز;المدينة\r\n001;عمّان\r\n1;إربد")
+    assert frame.columns.tolist() == ["رمز;المدينة"]
+    assert frame.iloc[:, 0].tolist() == ["001;عمّان", "1;إربد"]
+    for delimiter in (",", ";"):
+        notes = read_csv('notes\r\n"عمّان; إربد, NA"\r\n', delimiter)
+        assert notes.columns.tolist() == ["notes"]
+        assert notes.iloc[0, 0] == "عمّان; إربد, NA"
+
+
+@pytest.mark.parametrize("delimiter", [None, True, "|", "\\s+", ",;", []])
+def test_invalid_csv_delimiter_rejected_without_workspace_change(delimiter):
+    w = Workspace()
+    prior = w.upload("prior", "a\n1\n")
+    with pytest.raises(StudioError, match="CSV separator"):
+        w.upload("new", "a;b\n1;2\n", delimiter)
+    assert [d["id"] for d in w.state()["datasets"]] == [prior["id"]]
+
+
+@pytest.mark.parametrize("text", ["a;a\n1;2\n", "a;b\n1\n", 'a;b\n1;"unterminated', "a;b\n1;2;3\n"])
+def test_semicolon_malformed_csv_rejected(text):
+    with pytest.raises(StudioError):
+        read_csv(text, ";")

@@ -15,7 +15,7 @@ async function until(predicate, label) {
 let dom;
 try {
   await until(async()=>{ try { return (await fetch(base+"/api/state")).ok; } catch { return false; }}, "server start");
-  const html = await (await fetch(base)).text();
+  const html = await (await fetch(base+"/workbench")).text();
   assert(html.includes("Datatrusted Studio"));
   dom = new JSDOM(html, {url:base, runScripts:"outside-only"});
   const win = dom.window;
@@ -67,6 +67,15 @@ try {
   $("filter-value").value="9007199254740993"; submit("filter-form");
   await until(()=>$("preview-limit").textContent==="Showing 1 of 1" && $("title").textContent.includes("wide.csv · filter") && !$("filter-tab").disabled,"exact wide integer filter");
   assert.deepEqual([...win.document.querySelectorAll("#table tbody tr td")].map(td=>td.textContent),["1","9007199254740993","4"]);
+  change("csv-delimiter", ";");
+  const localized = new TextEncoder().encode("\ufeffرمز;المدينة\r\n001;عمّان\r\n1;إربد");
+  Object.defineProperty($("upload"), "files", {configurable:true,value: [{name:"localized.csv",size:localized.length,arrayBuffer:async()=>localized.buffer}]});
+  $("upload").dispatchEvent(new win.Event("change",{bubbles:true}));
+  await until(()=>$("title").textContent==="localized.csv" && $("preview-limit").textContent==="Showing 2 of 2" && !$("upload-button").disabled,"localized semicolon file");
+  await until(()=>win.document.querySelectorAll("#table tbody td").length===6,"localized preview");
+  assert.deepEqual([...win.document.querySelectorAll("#table tbody td")].map(td=>td.textContent),["1","001","عمّان","2","1","إربد"]);
+  assert($("notice").textContent.includes("semicolon (2 columns)"));
+  assert($("lineage").textContent.includes("CSV import · semicolon"));
   console.log("DOM/API integration smoke passed: synthetic import, blocked join, checked join, filter, row counts, lineage and audit.");
 } finally {
   dom?.window.close();

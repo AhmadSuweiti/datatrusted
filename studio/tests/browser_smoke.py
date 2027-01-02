@@ -37,7 +37,7 @@ def main():
             page = browser.new_page(viewport={"width": width, "height": height})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(base)
+            page.goto(base+"/workbench")
             expect(page.get_by_role("heading", name="Your data, in focus.")).to_be_visible()
             if screenshot:
                 page.screenshot(path=screenshot.with_name(screenshot.stem + "-empty.png"), full_page=True)
@@ -83,6 +83,32 @@ def main():
             page.locator("#filter-form").get_by_role("button", name="Apply filter").click()
             expect(page.locator("#preview-limit")).to_have_text("Showing 1 of 1")
             expect(page.locator("#table tbody tr td")).to_have_text(["1", "9007199254740993", "4"])
+            # First-use imports: no automatic separator guessing. The observed
+            # one-column import remains valid and its data is unchanged.
+            def upload(name, content):
+                page.locator("#upload").set_input_files({"name":name, "mimeType":"text/csv", "buffer":content.encode("utf-8")})
+                expect(page.locator("#title")).to_have_text(name)
+                expect(page.locator("#upload-button")).to_be_enabled()
+
+            expect(page.locator("#csv-delimiter")).to_have_value(",")
+            upload("semicolon-as-comma.csv", "رمز;المدينة\r\n001;عمّان\r\n1;إربد")
+            expect(page.locator("#notice")).to_contain_text("1 column")
+            expect(page.locator("#notice")).to_contain_text("check the CSV separator")
+            expect(page.locator("#table tbody tr td")).to_have_text(["1", "001;عمّان", "2", "1;إربد"])
+            for separator, label in ((";", "semicolon"), (",", "comma")):
+                page.locator("#csv-delimiter").select_option(separator)
+                for bom, suffix in (("", "plain"), ("\ufeff", "bom")):
+                    contents = bom + separator.join(["رمز","المدينة"]) + "\r\n" + separator.join(["001","عمّان"]) + "\r\n" + separator.join(["1","إربد"])
+                    upload(label + "-" + suffix + ".csv", contents)
+                    expect(page.locator("#notice")).to_contain_text("using " + label + " (2 columns)")
+                    expect(page.locator("#table tbody tr td")).to_have_text(["1", "001", "عمّان", "2", "1", "إربد"])
+                    expect(page.locator("#filter-column")).to_have_value("رمز")
+                    if separator == ";":
+                        expect(page.locator("#lineage")).to_contain_text("CSV import · semicolon")
+            upload("notes.csv", 'notes\r\n"عمّان; إربد, NA"\r\n')
+            expect(page.locator("#notice")).to_contain_text("A single-column file is valid")
+            expect(page.locator("#table tbody tr td")).to_have_text(["1", "عمّان; إربد, NA"])
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Localized import overflows viewport"
             assert not errors, errors
             browser.close()
         print("Browser smoke passed: demo, blocked join, safe join, filter, upload, lineage, audit and preview.")
